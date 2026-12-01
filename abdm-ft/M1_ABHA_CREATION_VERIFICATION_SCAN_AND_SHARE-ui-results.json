@@ -221,66 +221,6 @@
   ]
  },
  {
-  "id": "VRFY_ABHA_102",
-  "outcome": "conditional-pass",
-  "iterations": 1,
-  "response": "Screen: after 'Find login methods' the routes ABDM listed for the address; 'OTP sent to Aadhaar registered mobile number ending with ******2255'; wrong OTP: 'Please enter a valid OTP. Entered OTP is either expired or incorrect.'; correct OTP: 'ABHA verified', the profile and card; registration form with Name, Date of birth and Gender read-only; record STC-000003 created with the ABHA linked",
-  "remarks": "Expected Result met: login by ABHA address with the Aadhaar OTP fetched the profile and card, a wrong OTP showed ABDM's error, name, date of birth and gender were not editable while the other fields were, and the record was saved and linked. The login routes shown were the ones ABDM returned for the address, not a fixed list. Condition: step 5. When the mobile in the desk's records differed, the screen said 'It cannot be updated from an ABHA address login. The ABHA profile was not changed.' instead of offering Yes or No, because no published call updates the mobile with an ABHA-address login's token. Resend showed '1 resend left'; the two-resend limit was observed on this screen in VRFY_ABHA_101",
-  "steps": [
-   {
-    "step": 1,
-    "outcome": "passed"
-   },
-   {
-    "step": 2,
-    "outcome": "passed"
-   },
-   {
-    "step": 3,
-    "outcome": "passed"
-   },
-   {
-    "step": 4,
-    "outcome": "passed"
-   },
-   {
-    "step": 5,
-    "outcome": "not-run",
-    "note": "no Yes or No offer on an ABHA address login; the screen says the mobile cannot be updated from it"
-   }
-  ]
- },
- {
-  "id": "VRFY_ABHA_202",
-  "outcome": "conditional-pass",
-  "iterations": 1,
-  "response": "Screen: after 'Find login methods' the routes ABDM listed for the address; 'OTP is sent to Mobile number ending with ******2255'; wrong OTP: 'Entered OTP is incorrect. Kindly re-enter valid OTP.'; correct OTP: 'ABHA verified', the profile and card; registration form with Name, Date of birth and Gender read-only; a new record created with the ABHA linked",
-  "remarks": "Expected Result met: login by ABHA address with the OTP sent to the ABHA-linked mobile fetched the profile and card, a wrong OTP showed ABDM's error, name, date of birth and gender were not editable while the other fields were, and the record was saved and linked. Condition: step 5. When the mobile in the desk's records differed, the screen said 'It cannot be updated from an ABHA address login. The ABHA profile was not changed.' instead of offering Yes or No, because no published call updates the mobile with an ABHA-address login's token. Resend showed '1 resend left'; the two-resend limit was observed on this screen in VRFY_ABHA_101. A first search with a mistyped address was refused by ABDM with no reason given",
-  "steps": [
-   {
-    "step": 1,
-    "outcome": "passed"
-   },
-   {
-    "step": 2,
-    "outcome": "passed"
-   },
-   {
-    "step": 3,
-    "outcome": "passed"
-   },
-   {
-    "step": 4,
-    "outcome": "passed"
-   },
-   {
-    "step": 5,
-    "outcome": "not-run",
-    "note": "no Yes or No offer on an ABHA address login; the screen says the mobile cannot be updated from it"
-   }
-  ]
- },
- {
   "id": "VRFY_ABHA_301",
   "outcome": "passed",
   "iterations": 1,
@@ -992,6 +932,66 @@
     "step": 4,
     "outcome": "passed",
     "note": "pass 3: Create ABHA carried on without the Aadhaar number being asked again (tester's observation)"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_202",
+  "outcome": "passed",
+  "iterations": 3,
+  "response": "Screen, 2026-12-01, build 428a00f: login by ABHA address with the OTP to the ABHA-linked mobile, 'OTP verified successfully', profile and card shown. With a different mobile in the desk's records: 'The mobile in your records differs from the one on the ABHA', 'Update the mobile number on the ABHA profile to the one in your records?' Yes / No. Yes: 'First the patient confirms this change with an OTP on their ABHA number. A second OTP then goes to the new mobile.', 'OTP sent to mobile number ending with ******2255'; then 'Enter the OTP sent to the new mobile number.', 'OTP sent to mobile number ending with ******8444'; then 'Message from ABDM: Mobile number has been saved and will be used for all your ABHA communications.' and the profile showing the mobile ending 8444",
+  "remarks": "All five steps met on pass 3. Step 5: no published call updates the mobile with an ABHA address login's token, so Yes logs the person in on the ABHA number their profile carries, by the same kind of OTP, and the Profile API update runs with that login's token (builds 7cc73d3 and 428a00f). Faults met on the way and fixed or explained: an OTP reused from the login was refused by ABDM as 'OTP expired, please try again'; ABDM refused the new-mobile OTP with 'You can request for new OTP after 30 seconds' and the confirmed login was lost, fixed in 428a00f. Steps 1 to 4 passed on build 00cd848 on 2026-11-22: profile and card fetched, wrong OTP showed ABDM's error, name, date of birth and gender not editable, record saved and linked, resend rule observed",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed"
+   },
+   {
+    "step": 2,
+    "outcome": "passed"
+   },
+   {
+    "step": 3,
+    "outcome": "passed"
+   },
+   {
+    "step": 4,
+    "outcome": "passed"
+   },
+   {
+    "step": 5,
+    "outcome": "passed",
+    "note": "pass 3: Yes or No offered; Yes updated the mobile through an ABHA number login, ABDM confirmed"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_102",
+  "outcome": "passed",
+  "iterations": 3,
+  "response": "Screen, 2026-12-01, build 428a00f: login by ABHA address with the Aadhaar OTP, 'OTP verified successfully', profile and card shown. With a different mobile in the desk's records the screen offered Yes or No to update the mobile on the ABHA profile; after Yes, an Aadhaar OTP on the ABHA number and then an OTP on the new mobile: 'Message from ABDM: Mobile number has been saved and will be used for all your ABHA communications.' and the profile showing the mobile ending 2255. The clinic's audit log holds the ABHA address login by Aadhaar OTP followed by the profile mobile update",
+  "remarks": "All five steps met on pass 3. Step 5: no published call updates the mobile with an ABHA address login's token, so Yes logs the person in on the ABHA number their profile carries, by the same kind of OTP, and the Profile API update runs with that login's token (builds 7cc73d3 and 428a00f). The tester ran the update steps without stopping, so the screenshot for this pass is of the end state only; the intermediate screens are the ones captured for VRFY_ABHA_202. Steps 1 to 4 passed on build 00cd848 on 2026-11-22: profile and card fetched, a wrong OTP showed ABDM's error, name, date of birth and gender not editable, record saved and linked, and the login routes offered were the ones ABDM returned for the address",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed"
+   },
+   {
+    "step": 2,
+    "outcome": "passed"
+   },
+   {
+    "step": 3,
+    "outcome": "passed"
+   },
+   {
+    "step": 4,
+    "outcome": "passed"
+   },
+   {
+    "step": 5,
+    "outcome": "passed",
+    "note": "pass 3: Yes or No offered; Yes updated the mobile through an ABHA number login by Aadhaar OTP, ABDM confirmed"
    }
   ]
  }
