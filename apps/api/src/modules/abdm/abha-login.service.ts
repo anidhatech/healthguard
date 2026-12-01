@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
+  ABHA_OTP_RULES,
   abhaLoginMethodsFrom,
   type AbhaAddressMethods,
   type AbhaLoginView,
@@ -25,6 +26,9 @@ import { AbdmApiError } from './abdm-http.client.js';
 
 /** ABDM's code for "nobody holds an ABHA for this identifier". Only this means there is none. */
 const NO_ABHA = 'ABDM-1114';
+
+/** Seen in the sandbox: "You can request for new OTP after 30 seconds". */
+const SEND_SPACING_SECONDS = 30;
 
 /**
  * The logins the front desk can run for someone who may already hold an
@@ -342,15 +346,36 @@ export class AbhaLoginService {
     );
     const token = result.userToken;
     if (!result.verified || !token) return { verified: false, message: result.message };
-    const sent = await this.store.abdm(() => client.requestMobileUpdateOtp(token, mobile));
+    // Kept before anything else is sent: this OTP is spent and cannot be verified twice.
     journey.numberLogin = { otp: pending.otp, token };
-    journey.mobile = { txnId: sent.txnId, sentAt: Date.now(), resends: 0 };
+    journey.mobile = null;
     await this.store.save(journey);
-    return {
-      verified: false,
-      message: null,
-      next: { ...this.store.challenge(journey, journey.mobile, sent.message), purpose: 'MOBILE' },
-    };
+    try {
+      const sent = await client.requestMobileUpdateOtp(token, mobile);
+      journey.mobile = { txnId: sent.txnId, sentAt: Date.now(), resends: 0 };
+      await this.store.save(journey);
+      return {
+        verified: false,
+        message: null,
+        next: { ...this.store.challenge(journey, journey.mobile, sent.message), purpose: 'MOBILE' },
+      };
+    } catch (error) {
+      if (!(error instanceof AbdmApiError) || error.status === 0) {
+        return this.store.abdm(() => Promise.reject(error as Error));
+      }
+      // ABDM spaces OTP requests out. The desk moves on and sends this one with Resend.
+      return {
+        verified: false,
+        message: null,
+        next: {
+          journeyId: journey.id,
+          message: error.abdmMessage,
+          resendsLeft: ABHA_OTP_RULES.maxResends,
+          resendAvailableAt: new Date(Date.now() + SEND_SPACING_SECONDS * 1000).toISOString(),
+          purpose: 'MOBILE',
+        },
+      };
+    }
   }
 
   /** The update is done only when ABDM says so; a wrong OTP leaves the profile as it was. */
@@ -366,7 +391,8 @@ export class AbhaLoginService {
     }
     const token = this.updateToken(journey);
     const challenge = journey.mobile;
-    if (!challenge) throw Problems.conflict('Send the mobile OTP first.');
+    if (!challenge)
+      throw Problems.conflict('Use Resend OTP to send the OTP to the new mobile first.');
     const client = this.client;
     const outcome = await this.store.abdm(() =>
       client.verifyMobileUpdateOtp(token, challenge.txnId, otp),
