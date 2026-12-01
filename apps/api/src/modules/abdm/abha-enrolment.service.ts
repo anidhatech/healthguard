@@ -75,8 +75,12 @@ export function abdmGenderToSex(value: string | null): RegisterPatient['sex'] {
 }
 
 export const lastTenDigits = (value: string | null) => (value ?? '').replace(/\D+/g, '').slice(-10);
-const sameName = (a: string, b: string) =>
-  a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
+/**
+ * The same words in any order: Aadhaar often puts the family name first, and
+ * ABDM hands the name back split into first, middle and last.
+ */
+const nameWords = (value: string) => value.trim().toLowerCase().split(/\s+/).sort().join(' ');
+export const sameName = (a: string, b: string) => nameWords(a) === nameWords(b);
 
 /**
  * "Create ABHA by Aadhaar OTP" as the front desk walks it: consent, Aadhaar

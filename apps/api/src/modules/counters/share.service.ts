@@ -6,7 +6,7 @@ import { patientDisplayName } from '../../common/mapping.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { ABDM_GATEWAY, type AbdmGateway } from '../abdm/abdm.module.js';
-import { abdmGenderToSex, lastTenDigits } from '../abdm/abha-enrolment.service.js';
+import { abdmGenderToSex, lastTenDigits, sameName } from '../abdm/abha-enrolment.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PatientRegistrationService } from '../patients/patient-registration.service.js';
 
@@ -57,9 +57,6 @@ export type ShareOutcome =
       tokenNumber: number;
       replied: boolean;
     };
-
-const sameName = (a: string, b: string) =>
-  a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The clinic's own calendar day, as a date with no time. */
 function serviceDate(timezone: string, now: Date): Date {
