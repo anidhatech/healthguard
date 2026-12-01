@@ -41,23 +41,6 @@
   ]
  },
  {
-  "id": "CRT_ABHA_105",
-  "outcome": "conditional-pass",
-  "iterations": 1,
-  "response": "Screen: 'OTP sent to Aadhaar registered mobile number ending with ******2255'; field '6-digit OTP'; 'Verify' disabled until six digits are entered",
-  "remarks": "Expected Result met: the tester could enter the OTP, the field took digits only and Verify stayed unavailable with four digits, and ABDM's message with the masked mobile was shown. Condition: an incomplete OTP is prevented by the disabled Verify button and shows no error message of its own, and an expired OTP was not tried in this run",
-  "steps": [
-   {
-    "step": 1,
-    "outcome": "passed"
-   },
-   {
-    "step": 2,
-    "outcome": "passed"
-   }
-  ]
- },
- {
   "id": "CRT_ABHA_106",
   "outcome": "passed",
   "iterations": 1,
@@ -992,6 +975,23 @@
     "step": 5,
     "outcome": "passed",
     "note": "pass 3: Yes or No offered; Yes updated the mobile through an ABHA number login by Aadhaar OTP, ABDM confirmed"
+   }
+  ]
+ },
+ {
+  "id": "CRT_ABHA_105",
+  "outcome": "passed",
+  "iterations": 2,
+  "response": "Screen: 'OTP sent to Aadhaar registered mobile number ending with ******2255'; field '6-digit OTP'; 'Verify' disabled until six digits are entered. Pass 2, 2026-12-01, build 2ab731a: an OTP sent at about 22:20 ('ending with ******2336') and entered after 22:33 with no resend was refused with 'Message from ABDM: UIDAI Error code : 403 : Maximum number of attempts for OTP match is exceeded or OTP is not generated. Please generate a fresh OTP and try to authenticate again'; the OTP field was cleared and 'Resend OTP' offered with '2 resends left'",
+  "remarks": "Expected Result met: the tester could enter the OTP, the field took six digits and digits only, and ABDM's messages were shown as they came, for the send and for an expired OTP. An OTP entered more than twelve minutes after it was sent was refused with UIDAI's own wording, which does not use the word 'expired'. An incomplete OTP cannot be submitted: Verify stays unavailable until six digits are in, so no error message is needed for it",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed"
+   },
+   {
+    "step": 2,
+    "outcome": "passed"
    }
   ]
  }
