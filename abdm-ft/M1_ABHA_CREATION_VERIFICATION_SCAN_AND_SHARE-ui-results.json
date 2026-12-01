@@ -163,36 +163,6 @@
   "remarks": "The ABHA card is displayed as received from ABDM, with the name, ABHA number, ABHA address, gender, date of birth, mobile and a QR code, and can be downloaded. The mobile on the card is the communication mobile verified in CRT_ABHA_109 (ending 8444). The download was done and confirmed by the tester; the agent's own click started a download it could not save"
  },
  {
-  "id": "CRT_ABHA_116",
-  "outcome": "needs-human",
-  "iterations": 2,
-  "response": "Screen: first visit 'No existing record matches this person.', search by record number 'Found by record number.', then a new record STC-000002. Returning visit: 'This ABHA profile is already linked to HMIS Beneficiary ID.' with the ABHA's details beside the record's and only 'Use this record'; the clinic holds two records before and after",
-  "remarks": "Needs tester: a person who holds an ABHA and is registered here without it, to show a match on mobile, name, gender and age; asked at the case, and the tester cannot provide one in this run. Observed: details captured from the ABHA; search by the clinic's record number; a returning patient matched by ABHA number and the existing record reused with no second record; a new record created when nothing matched",
-  "steps": [
-   {
-    "step": 1,
-    "outcome": "passed"
-   },
-   {
-    "step": 2,
-    "outcome": "needs-human",
-    "note": "a person with an ABHA who is registered here without it"
-   },
-   {
-    "step": 3,
-    "outcome": "passed"
-   },
-   {
-    "step": 4,
-    "outcome": "passed"
-   },
-   {
-    "step": 5,
-    "outcome": "passed"
-   }
-  ]
- },
- {
   "id": "VRFY_ABHA_101",
   "outcome": "passed",
   "iterations": 3,
@@ -994,5 +964,35 @@
   "outcome": "not-run",
   "iterations": 1,
   "remarks": "Optional for a private entity and not offered by HealthGuard in this build: Reading ABHA Info using ABHA QR Code"
+ },
+ {
+  "id": "CRT_ABHA_116",
+  "outcome": "passed",
+  "iterations": 3,
+  "response": "Screen, 2026-12-01, build 615c178: a patient registered by hand with no ABHA (STC-000001), then a new ABHA created for them by Aadhaar OTP. Save step: the record shown with 'Same mobile, name, gender and year of birth.', 'Link ABHA to this record', and 'A matching record exists, so a new one cannot be created.'; after linking: 'The ABHA is linked to' the patient, 'Record number: STC-000001'; the clinic holds one record before and after. Earlier in this run: details captured from the ABHA, search by record number, a returning patient matched by ABHA number, a new record created when nothing matched",
+  "remarks": "Step 2 met on pass 3. First attempt on build f495d2e showed 'No existing record matches this person.' although the record existed: the record held the name family-name-first and ABDM returned the same words in another order. Fixed in 615c178 (name words compared in any order, with an automated test), then re-run from Verify ABHA by mobile for the same new ABHA: matched on mobile, name, gender and year of birth and linked with no second record. Steps 1 and 3 to 5 passed on build 00cd848 on 2026-11-22",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "pass 3, after fix 615c178"
+   },
+   {
+    "step": 3,
+    "outcome": "passed"
+   },
+   {
+    "step": 4,
+    "outcome": "passed"
+   },
+   {
+    "step": 5,
+    "outcome": "passed"
+   }
+  ]
  }
 ]
