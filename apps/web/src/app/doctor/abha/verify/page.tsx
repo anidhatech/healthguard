@@ -270,6 +270,13 @@ export default function VerifyAbhaPage() {
       }),
     );
     if (!result) return;
+    if (result.next) {
+      // The ABHA number OTP was right: the next OTP went to the new mobile.
+      setUpdateChallenge(result.next);
+      setUpdateResendLimit(false);
+      setUpdateOtp('');
+      return;
+    }
     if (!result.verified) {
       // Never shown as done unless ABDM said so.
       setError(result.message ?? t('otpWrong'));
@@ -648,6 +655,11 @@ export default function VerifyAbhaPage() {
                       void verifyUpdateOtp();
                     }}
                   >
+                    <p>
+                      {updateChallenge.purpose === 'ABHA_NUMBER'
+                        ? t('mobileUpdateConfirmFirst')
+                        : t('mobileUpdateNewMobile')}
+                    </p>
                     {updateChallenge.message ? (
                       <Alert tone="info">{updateChallenge.message}</Alert>
                     ) : null}

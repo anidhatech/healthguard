@@ -627,7 +627,7 @@ describe('login with an ABHA address', () => {
       `${LOGINS}/${(await post(desk, LOGINS, { identifier: 'ABHA_ADDRESS', value: ABHA_ADDRESS, method: 'AADHAAR_OTP', deskMobile: '0000000088' }).expect(201)).body.data.journeyId as string}/verify`,
       { otp: RIGHT_OTP },
     ).expect(200);
-    expect(view.body.data.mobileUpdate).toBe('NOT_AVAILABLE');
+    expect(view.body.data.mobileUpdate).toBe('OFFER');
     await db.patientProfile.deleteMany({ where: { organizationId: CLINIC } });
     const saved = await post(desk, `${JOURNEYS}/${journeyId}/save`, { action: 'CREATE' }).expect(
       200,
@@ -642,12 +642,60 @@ describe('login with an ABHA address', () => {
     });
     expect(row.dateOfBirth.toISOString().slice(0, 10)).toBe('1975-03-09');
     await db.patientProfile.deleteMany({ where: { organizationId: CLINIC } });
+  });
 
-    // No published call updates the mobile with an ABHA-address login's token.
-    const refused = await post(desk, `${LOGINS}/${journeyId}/mobile-update`, {
+  it('updates the mobile after an ABHA address login through a login on the ABHA number', async () => {
+    abdm.mobile = ABHA_MOBILE;
+    const journeyId = await login({
+      identifier: 'ABHA_ADDRESS',
+      value: ABHA_ADDRESS,
+      method: 'MOBILE_OTP',
+      deskMobile: '0000000088',
+    });
+
+    const updateSends = () =>
+      abdm.calls.filter((call) => call.path.endsWith('/profile/account/request/otp')).length;
+    const before = updateSends();
+
+    // Yes: the first OTP is a login on the ABHA number, by the same kind of OTP.
+    const first = await post(desk, `${LOGINS}/${journeyId}/mobile-update`, {
       mobile: '0000000088',
-    }).expect(409);
-    expect(refused.body.detail).toContain('cannot be updated from an ABHA address login');
+    }).expect(200);
+    expect(first.body.data.purpose).toBe('ABHA_NUMBER');
+    expect(lastCall('/login/request/otp')?.body).toMatchObject({
+      loginHint: 'abha-number',
+      otpSystem: 'abdm',
+    });
+    expect(updateSends()).toBe(before);
+
+    // A wrong OTP there changes nothing and sends nothing to the new mobile.
+    abdm.wrongNext = true;
+    const wrong = await post(desk, `${LOGINS}/${journeyId}/mobile-update/verify`, {
+      otp: '000000',
+    }).expect(200);
+    expect(wrong.body.data).toMatchObject({ verified: false, message: 'Entered OTP is incorrect' });
+    expect(wrong.body.data.next).toBeUndefined();
+    expect(updateSends()).toBe(before);
+
+    // The right one sends the OTP to the new mobile, with the ABHA number login's token.
+    const second = await post(desk, `${LOGINS}/${journeyId}/mobile-update/verify`, {
+      otp: RIGHT_OTP,
+    }).expect(200);
+    expect(second.body.data).toMatchObject({ verified: false, next: { purpose: 'MOBILE' } });
+    expect(lastCall('/profile/account/request/otp')?.headers['X-token']).toBe(
+      'Bearer user-token-for-abha',
+    );
+    expect(abdm.mobile).toBe(ABHA_MOBILE);
+
+    const done = await post(desk, `${LOGINS}/${journeyId}/mobile-update/verify`, {
+      otp: RIGHT_OTP,
+    }).expect(200);
+    expect(done.body.data).toMatchObject({ verified: true });
+    expect(lastCall('/profile/account/verify')?.headers['X-token']).toBe(
+      'Bearer user-token-for-abha',
+    );
+    expect(abdm.mobile).toBe('0000000088');
+    abdm.mobile = ABHA_MOBILE;
   });
 });
 

@@ -98,6 +98,12 @@ export const AbhaOtpChallengeSchema = z.object({
   message: z.string().nullable(),
   resendsLeft: z.number().int(),
   resendAvailableAt: IsoDateTimeSchema,
+  /**
+   * In a mobile update only. `ABHA_NUMBER`: the OTP confirms the person on
+   * their ABHA number first, which an ABHA address login needs. `MOBILE`: the
+   * OTP went to the new mobile.
+   */
+  purpose: z.enum(['ABHA_NUMBER', 'MOBILE']).optional(),
 });
 export type AbhaOtpChallenge = z.infer<typeof AbhaOtpChallengeSchema>;
 
@@ -136,6 +142,8 @@ export type AbhaEnrolmentView = z.infer<typeof AbhaEnrolmentViewSchema>;
 export const AbhaMobileVerificationSchema = z.object({
   verified: z.boolean(),
   message: z.string().nullable(),
+  /** Set when the OTP was right but one more is needed: the OTP now sent to the new mobile. */
+  next: AbhaOtpChallengeSchema.optional(),
 });
 export type AbhaMobileVerification = z.infer<typeof AbhaMobileVerificationSchema>;
 
@@ -306,7 +314,7 @@ export const AbhaLoginViewSchema = z.object({
   accounts: z.number().int(),
   /**
    * `OFFER`: the desk's mobile differs from the ABHA's, so ask Yes or No.
-   * `NOT_AVAILABLE`: it differs, but this kind of login cannot update it.
+   * `NOT_AVAILABLE`: it differs, but the ABHA address has no ABHA number to update it through.
    */
   mobileUpdate: z.enum(['NOT_NEEDED', 'OFFER', 'NOT_AVAILABLE']),
 });

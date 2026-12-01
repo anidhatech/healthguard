@@ -57,6 +57,11 @@ export interface Journey {
   mobile: OtpState | null;
   communicationMobile: string | null;
   mobileVerified: boolean;
+  /**
+   * After an ABHA address login only: the ABHA number login the mobile update
+   * needs. `otp` is the challenge on the ABHA number; `token` is set once it is verified.
+   */
+  numberLogin?: { otp: OtpState; token: string | null };
   txnId: string;
   userToken: string | null;
   isNew: boolean | null;

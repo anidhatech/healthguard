@@ -276,11 +276,14 @@ export class AbhaLoginService {
     mobile: string,
   ): Promise<AbhaOtpChallenge> {
     const journey = await this.store.verified(actor, journeyId);
+    const client = this.client;
+    if (journey.kind === 'ABHA_ADDRESS' && !journey.numberLogin?.token) {
+      return this.requestNumberLogin(journey, mobile);
+    }
     const token = this.updateToken(journey);
     if (journey.mobile && journey.communicationMobile === mobile) {
       this.store.checkResend(journey.mobile);
     }
-    const client = this.client;
     const sent = await this.store.abdm(() => client.requestMobileUpdateOtp(token, mobile));
     journey.mobile = {
       txnId: sent.txnId,
@@ -290,7 +293,64 @@ export class AbhaLoginService {
     };
     journey.communicationMobile = mobile;
     await this.store.save(journey);
-    return this.store.challenge(journey, journey.mobile, sent.message);
+    return { ...this.store.challenge(journey, journey.mobile, sent.message), purpose: 'MOBILE' };
+  }
+
+  /**
+   * No published call updates the mobile with an ABHA address login's token.
+   * The profile that login read carries the ABHA number, so the person first
+   * logs in on that number, by the same kind of OTP, and the update then runs
+   * with that login's token.
+   */
+  private async requestNumberLogin(journey: Journey, mobile: string): Promise<AbhaOtpChallenge> {
+    const abhaNumber = journey.profile?.abhaNumber;
+    if (!abhaNumber)
+      throw Problems.conflict(
+        'This ABHA address has no ABHA number, so its mobile cannot be updated here.',
+      );
+    const earlier = journey.numberLogin?.otp;
+    if (earlier) this.store.checkResend(earlier);
+    const otpSystem = journey.otpSystem ?? 'aadhaar';
+    const client = this.client;
+    const sent = await this.store.abdm(() =>
+      client.requestOtp({ identifier: 'abha-number', value: abhaNumber, otpSystem }),
+    );
+    journey.numberLogin = {
+      otp: { txnId: sent.txnId, sentAt: Date.now(), resends: earlier ? earlier.resends + 1 : 0 },
+      token: null,
+    };
+    journey.communicationMobile = mobile;
+    await this.store.save(journey);
+    return {
+      ...this.store.challenge(journey, journey.numberLogin.otp, sent.message),
+      purpose: 'ABHA_NUMBER',
+    };
+  }
+
+  /**
+   * Verifies the ABHA number OTP and, once it is right, sends the OTP to the
+   * new mobile. The answer is never "verified": the mobile is not updated yet.
+   */
+  private async verifyNumberLogin(journey: Journey, otp: string): Promise<AbhaMobileVerification> {
+    const pending = journey.numberLogin;
+    const mobile = journey.communicationMobile;
+    if (!pending || !mobile) throw Problems.conflict('Send the OTP first.');
+    const client = this.client;
+    const otpSystem = journey.otpSystem ?? 'aadhaar';
+    const result = await this.store.abdm(() =>
+      client.verifyOtp({ txnId: pending.otp.txnId, otp, otpSystem }),
+    );
+    const token = result.userToken;
+    if (!result.verified || !token) return { verified: false, message: result.message };
+    const sent = await this.store.abdm(() => client.requestMobileUpdateOtp(token, mobile));
+    journey.numberLogin = { otp: pending.otp, token };
+    journey.mobile = { txnId: sent.txnId, sentAt: Date.now(), resends: 0 };
+    await this.store.save(journey);
+    return {
+      verified: false,
+      message: null,
+      next: { ...this.store.challenge(journey, journey.mobile, sent.message), purpose: 'MOBILE' },
+    };
   }
 
   /** The update is done only when ABDM says so; a wrong OTP leaves the profile as it was. */
@@ -301,6 +361,9 @@ export class AbhaLoginService {
     otp: string,
   ): Promise<AbhaMobileVerification> {
     const journey = await this.store.verified(actor, journeyId);
+    if (journey.kind === 'ABHA_ADDRESS' && !journey.numberLogin?.token) {
+      return this.verifyNumberLogin(journey, otp);
+    }
     const token = this.updateToken(journey);
     const challenge = journey.mobile;
     if (!challenge) throw Problems.conflict('Send the mobile OTP first.');
@@ -380,19 +443,16 @@ export class AbhaLoginService {
     const onAbha = lastTenDigits(journey.profile?.mobile ?? null);
     // With no mobile read from the ABHA there is nothing to compare, so nothing is offered.
     if (!desk || onAbha.length !== 10 || onAbha === desk) return 'NOT_NEEDED';
-    // No published call updates the mobile with an ABHA-address login's token.
-    return journey.kind === 'ABHA_ADDRESS' ? 'NOT_AVAILABLE' : 'OFFER';
+    // An ABHA address login updates it through a login on the ABHA number, so it needs that number.
+    if (journey.kind === 'ABHA_ADDRESS' && !journey.profile?.abhaNumber) return 'NOT_AVAILABLE';
+    return 'OFFER';
   }
 
   private updateToken(journey: Journey): string {
     if (journey.kind === 'CREATE') throw Problems.notFound('ABHA login');
-    if (journey.kind === 'ABHA_ADDRESS') {
-      throw Problems.conflict(
-        'The mobile on the ABHA profile cannot be updated from an ABHA address login.',
-      );
-    }
-    if (!journey.userToken) throw Problems.conflict('Verify the OTP first.');
-    return journey.userToken;
+    const token = journey.kind === 'ABHA_ADDRESS' ? journey.numberLogin?.token : journey.userToken;
+    if (!token) throw Problems.conflict('Verify the OTP first.');
+    return token;
   }
 
   private record(
