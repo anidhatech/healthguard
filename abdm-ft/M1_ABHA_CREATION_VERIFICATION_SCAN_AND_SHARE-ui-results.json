@@ -504,32 +504,6 @@
   ]
  },
  {
-  "id": "VRFY_ABHA_403",
-  "outcome": "conditional-pass",
-  "iterations": 2,
-  "response": "Screen: 'OTP sent to Aadhaar registered mobile number ending with ******2255'; after the OTP: 'No ABHA found', 'Message from ABDM: No ABHA user registered with this Aadhaar number.', 'You can create an ABHA for this person now. You will not be asked for the Aadhaar number again.' and a 'Create ABHA' button",
-  "remarks": "Expected Result met: for an Aadhaar with no ABHA the screen showed ABDM's message that no ABHA user is registered with it, and offered to create a new ABHA. Condition: step 4, the move into the creation screen, was not exercised; the tester and the Aadhaar holder chose not to create an ABHA in this run, so 'Create ABHA' was not clicked. Pass 1 used an Aadhaar that turned out to hold an ABHA and was left unsaved",
-  "steps": [
-   {
-    "step": 1,
-    "outcome": "passed"
-   },
-   {
-    "step": 2,
-    "outcome": "passed"
-   },
-   {
-    "step": 3,
-    "outcome": "passed"
-   },
-   {
-    "step": 4,
-    "outcome": "not-run",
-    "note": "Create ABHA not clicked, at the Aadhaar holder's choice"
-   }
-  ]
- },
- {
   "id": "SHARE_PATIENT_PROFILE_701",
   "outcome": "needs-human",
   "iterations": 1,
@@ -992,6 +966,32 @@
    {
     "step": 5,
     "outcome": "passed"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_403",
+  "outcome": "passed",
+  "iterations": 3,
+  "response": "Screen, 2026-12-01, build 615c178: Aadhaar OTP sent and verified for an Aadhaar with no ABHA; 'No ABHA found', 'Message from ABDM: No ABHA user registered with this Aadhaar number.', 'You can create an ABHA for this person now. You will not be asked for the Aadhaar number again.' and a 'Create ABHA' button. After 'Create ABHA': the creation screen opened at consent and the Aadhaar OTP without asking for the Aadhaar number, the ABHA was created, the save step showed 'No existing record matches this person.', and a new record STC-000002 was created with the ABHA",
+  "remarks": "All four steps met on pass 3, with a second Aadhaar holder who had no ABHA and agreed to create one. The tester confirmed the creation screen did not ask for the Aadhaar number again. Pass 2 (2026-11-22, build 00cd848) had stopped before step 4 at the Aadhaar holder's choice; pass 1 used an Aadhaar that turned out to hold an ABHA",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed"
+   },
+   {
+    "step": 2,
+    "outcome": "passed"
+   },
+   {
+    "step": 3,
+    "outcome": "passed"
+   },
+   {
+    "step": 4,
+    "outcome": "passed",
+    "note": "pass 3: Create ABHA carried on without the Aadhaar number being asked again (tester's observation)"
    }
   ]
  }
