@@ -174,6 +174,11 @@ const fakeFetch = ((url: string | URL, init?: RequestInit) => {
     });
   }
   if (path.endsWith('/profile/account/request/otp')) {
+    if (abdm.refuseNext) {
+      const refusal = abdm.refuseNext;
+      abdm.refuseNext = null;
+      return json(refusal, 400);
+    }
     return json({
       txnId: 'txn-update',
       message: 'OTP sent to mobile number ending with ******0088',
@@ -695,6 +700,40 @@ describe('login with an ABHA address', () => {
       'Bearer user-token-for-abha',
     );
     expect(abdm.mobile).toBe('0000000088');
+    abdm.mobile = ABHA_MOBILE;
+  });
+
+  it('keeps the ABHA number confirmation when ABDM will not send the next OTP yet', async () => {
+    abdm.mobile = ABHA_MOBILE;
+    const journeyId = await login({
+      identifier: 'ABHA_ADDRESS',
+      value: ABHA_ADDRESS,
+      method: 'AADHAAR_OTP',
+      deskMobile: '0000000088',
+    });
+    await post(desk, `${LOGINS}/${journeyId}/mobile-update`, { mobile: '0000000088' }).expect(200);
+    expect(lastCall('/login/request/otp')?.body).toMatchObject({ otpSystem: 'aadhaar' });
+
+    // As the sandbox does when two OTPs are asked for within 30 seconds.
+    const spacing = 'You can request for new OTP after 30 seconds';
+    abdm.refuseNext = { message: spacing };
+    const held = await post(desk, `${LOGINS}/${journeyId}/mobile-update/verify`, {
+      otp: RIGHT_OTP,
+    }).expect(200);
+    expect(held.body.data).toMatchObject({
+      verified: false,
+      next: { purpose: 'MOBILE', message: spacing },
+    });
+
+    // Resend sends the new-mobile OTP; the ABHA number OTP is not asked for again.
+    const sent = await post(desk, `${LOGINS}/${journeyId}/mobile-update`, {
+      mobile: '0000000088',
+    }).expect(200);
+    expect(sent.body.data.purpose).toBe('MOBILE');
+    const done = await post(desk, `${LOGINS}/${journeyId}/mobile-update/verify`, {
+      otp: RIGHT_OTP,
+    }).expect(200);
+    expect(done.body.data).toMatchObject({ verified: true });
     abdm.mobile = ABHA_MOBILE;
   });
 });
