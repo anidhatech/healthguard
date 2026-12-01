@@ -309,7 +309,7 @@ describe('consent and the Aadhaar OTP', () => {
     expect(JSON.stringify(consent?.metadata)).toContain('"termsVersion":"1.4"');
     // Neither the audit trail nor the journey state ever holds the Aadhaar number.
     expect(JSON.stringify(consent)).not.toContain(AADHAAR);
-    const stored = await app.get(RedisService).client.get(`abha:enrol:${journeyId}`);
+    const stored = await app.get(RedisService).client.get(`abha:journey:${journeyId}`);
     expect(stored).not.toContain(AADHAAR);
   });
 
@@ -539,6 +539,27 @@ describe('saving to the facility’s record', () => {
     }).expect(200);
     expect(linked.body.data.patient).toMatchObject({ id: existing.id, abhaLinked: true });
     expect(await db.patientProfile.count({ where: { organizationId: CLINIC } })).toBe(1);
+  });
+
+  it('matches a patient registered with the family name first, as on an Aadhaar card', async () => {
+    await db.patientProfile.deleteMany({ where: { organizationId: CLINIC } });
+    const existing = await db.patientProfile.create({
+      data: {
+        organizationId: CLINIC,
+        mrn: 'ATC-000778',
+        givenName: 'Person  Test',
+        dateOfBirth: new Date('1980-06-15T00:00:00Z'),
+        sex: 'FEMALE',
+        phone: `+91${LINKED_MOBILE}`,
+        dailyRoutine: {},
+      },
+    });
+    const journeyId = await enrol();
+    const found = await desk.agent.get(`${BASE}/${journeyId}/matches`).expect(200);
+    expect(found.body.data).toMatchObject({
+      mayCreate: false,
+      matches: [{ patientId: existing.id, reason: 'DEMOGRAPHICS', abhaLinked: false }],
+    });
   });
 
   it('finds a patient by the record number they give', async () => {
