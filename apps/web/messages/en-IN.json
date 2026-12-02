@@ -697,5 +697,43 @@
     "demoBody": "Counters hold real patients, so they are not available in a demo organization.",
     "notAllowedTitle": "Not available for your role",
     "notAllowedBody": "Counters are managed by front-desk and care-team staff."
+  },
+  "visit": {
+    "title": "Visits",
+    "noneOpen": "No visit is open.",
+    "new": "New visit",
+    "newTitle": "Open a visit",
+    "newIntro": "What you prescribe while the visit is open belongs to it. Ending the visit stores its health records.",
+    "type": "Kind of visit",
+    "types": {
+      "OUTPATIENT": "Outpatient",
+      "FOLLOW_UP": "Follow-up",
+      "TELECONSULT": "Teleconsultation",
+      "INPATIENT": "Admission"
+    },
+    "reason": "Reason for the visit",
+    "reasonHint": "Optional. In plain words; it becomes part of the visit's record.",
+    "start": "Open visit",
+    "status": {
+      "PLANNED": "Planned",
+      "IN_PROGRESS": "Open",
+      "COMPLETED": "Ended",
+      "CANCELLED": "Cancelled"
+    },
+    "openHint": "Medicines you sign now are recorded against this visit.",
+    "end": "End visit",
+    "endTitle": "End this visit?",
+    "endIntro": "The visit closes and its health records are stored. Sign any draft medicines first: a draft is not part of the record.",
+    "keepOpen": "Keep it open",
+    "stored": "Visit ended. Stored for this visit:",
+    "nothingStored": "Visit ended. Nothing was recorded at it, so no health record was stored.",
+    "records": {
+      "Prescription": "Prescription",
+      "OPConsultation": "Consultation note",
+      "DiagnosticReport": "Lab report",
+      "ImmunizationRecord": "Immunization record",
+      "HealthDocumentRecord": "Health document"
+    },
+    "recent": "Earlier visits"
   }
 }

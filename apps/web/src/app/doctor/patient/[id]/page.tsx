@@ -19,6 +19,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { KindBadge } from '@/components/ui/honest';
 import { ProposeAppointmentButton, StaffAppointments } from '@/components/doctor/care-queue';
 import { DraftsPanel, PlanActions, PrescribeButton } from '@/components/doctor/prescribing';
+import { VisitPanel } from '@/components/doctor/visit';
 import { FhirExportButton } from '@/components/patient/connected-services';
 import { TodayDoses } from '@/components/patient/today-doses';
 import { ErrorState, LoadingState, QueryView } from '@/components/ui/states';
@@ -225,6 +226,7 @@ export default function DoctorPatientPage() {
                 {[patient.phoneMasked, patient.email, patient.address].filter(Boolean).join(' · ')}
               </p>
             ) : null}
+            {isDoctor ? <VisitPanel patientId={id} /> : null}
             {isDoctor ? <DraftsPanel patientId={id} /> : null}
             <ProgressCards patientId={id} />
             {isDoctor ? <DoctorBrief patientId={id} /> : null}
