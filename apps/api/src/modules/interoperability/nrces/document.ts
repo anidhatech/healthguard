@@ -13,7 +13,13 @@ export const SNOMED = 'http://snomed.info/sct';
 export const LOINC = 'http://loinc.org';
 
 /** ABDM's HI types this system can produce a record for. */
-export const HI_TYPES = ['Prescription'] as const;
+export const HI_TYPES = [
+  'Prescription',
+  'OPConsultation',
+  'DiagnosticReport',
+  'ImmunizationRecord',
+  'HealthDocumentRecord',
+] as const;
 export type HiType = (typeof HI_TYPES)[number];
 
 export type FhirResource = Record<string, unknown> & { resourceType: string; id: string };
@@ -81,6 +87,99 @@ export const narrative = (...lines: (string | null | undefined)[]) => ({
     .map((line) => `<p>${escapeHtml(line)}</p>`)
     .join('')}</div>`,
 });
+
+/**
+ * A code as the record holds it, turned into what a receiver can read. A code
+ * from a system this file does not know is left out and the words stand alone:
+ * a local code means nothing at the far end.
+ */
+export function codeableConcept(
+  system: string | null | undefined,
+  code: string | null | undefined,
+  text: string,
+) {
+  const uri =
+    system === 'SNOMED-CT' || system === 'SNOMED CT' || system === SNOMED
+      ? SNOMED
+      : system === 'ICD-10'
+        ? 'http://hl7.org/fhir/sid/icd-10'
+        : system === 'LOINC' || system === LOINC
+          ? LOINC
+          : null;
+  return uri && code ? { coding: [{ system: uri, code, display: text }], text } : { text };
+}
+
+/** A reference from a Composition section, which names the kind of resource it points at. */
+export const sectionEntry = (resource: FhirResource) => ({
+  ...refTo(resource),
+  type: resource.resourceType,
+});
+
+export interface CompositionSection {
+  title: string;
+  code?: { system: string; code: string; display: string };
+  entries: FhirResource[];
+}
+
+/**
+ * The Composition every record type opens with. Its `type` is what tells a
+ * receiver which record this is, so each builder passes the code its own
+ * profile fixes. No attester and no relatesTo: nobody attested the record and
+ * it replaces nothing, and an empty one of either says something untrue.
+ */
+export function compositionResource(input: {
+  hiType: HiType;
+  profile: string;
+  context: RecordContext;
+  type: { system: string; code: string; display: string };
+  title: string;
+  date: Date;
+  lines: (string | null | undefined)[];
+  sections: CompositionSection[];
+  patient: FhirResource;
+  practitioner: FhirResource;
+  organization: FhirResource;
+  encounter: FhirResource;
+}): FhirResource {
+  const { context, hiType } = input;
+  return {
+    resourceType: 'Composition',
+    id: uuidFrom('composition', context.encounter.id, hiType),
+    meta: {
+      versionId: '1',
+      lastUpdated: input.date.toISOString(),
+      profile: [NRCES(input.profile)],
+    },
+    language: 'en-IN',
+    text: narrative(`${input.title} for ${context.patient.displayName}`, ...input.lines),
+    identifier: {
+      system: `urn:healthguard:composition:${context.facility.id}`,
+      value: uuidFrom('composition-identifier', context.encounter.id, hiType),
+    },
+    status: 'final',
+    type: { coding: [input.type], text: input.type.display },
+    subject: refTo(input.patient, context.patient.displayName),
+    encounter: refTo(input.encounter),
+    date: input.date.toISOString(),
+    author: [refTo(input.practitioner, context.clinician.displayName)],
+    title: input.title,
+    custodian: refTo(input.organization, context.facility.name),
+    section: input.sections.map((section) => ({
+      title: section.title,
+      ...(section.code ? { code: { coding: [section.code] } } : {}),
+      entry: section.entries.map(sectionEntry),
+    })),
+  };
+}
+
+/** The four resources every record carries beside its Composition. */
+export function recordParties(context: RecordContext) {
+  const patient = patientResource(context);
+  const practitioner = practitionerResource(context);
+  const organization = organizationResource(context);
+  const encounter = encounterResource(context, patient);
+  return { patient, practitioner, organization, encounter };
+}
 
 const GENDER: Record<string, string> = { MALE: 'male', FEMALE: 'female', OTHER: 'other' };
 

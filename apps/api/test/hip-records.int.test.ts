@@ -5,7 +5,7 @@
  */
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { medicationId } from '../src/modules/demo/seed/reference-data.js';
+import { labTestId, medicationId } from '../src/modules/demo/seed/reference-data.js';
 import { CLINICIAN, ORG, PATIENT } from '../src/modules/demo/seed/people.js';
 import {
   checkDocumentBundle,
@@ -23,8 +23,13 @@ let records: HealthRecordService;
 
 const post = (session: Session, url: string, body: object = {}) =>
   session.agent.post(url).set('X-CSRF-Token', session.csrf).send(body);
-const bundles = (encounterId: string) =>
-  db.healthRecordBundle.findMany({ where: { organizationId: ORG.hdmc, encounterId } });
+const bundles = (encounterId: string, hiType: string = 'Prescription') =>
+  db.healthRecordBundle.findMany({ where: { organizationId: ORG.hdmc, encounterId, hiType } });
+const allBundles = (encounterId: string) =>
+  db.healthRecordBundle.findMany({
+    where: { organizationId: ORG.hdmc, encounterId },
+    orderBy: { hiType: 'asc' },
+  });
 
 async function sign(
   encounterId: string,
@@ -104,12 +109,29 @@ describe('opening a visit', () => {
     await post(doctor, `/api/v1/patients/${PATIENT.kiran}/encounters`).expect(404);
   });
 
-  it('stores nothing when the visit ends with nothing signed', async () => {
+  it('stores a note of why the patient came when that is all the visit holds', async () => {
     const response = await post(doctor, `${visits}/${encounterId}/complete`).expect(200);
     expect(response.body.data.encounter).toMatchObject({ id: encounterId, status: 'COMPLETED' });
     expect(response.body.data.encounter.endedAt).not.toBeNull();
+    expect(response.body.data.records).toEqual([
+      expect.objectContaining({ hiType: 'OPConsultation' }),
+    ]);
+    const [row] = await allBundles(encounterId);
+    const note = row?.bundle as unknown as FhirDocumentBundle;
+    expect(checkDocumentBundle(note)).toEqual([]);
+    const composition = note.entry[0]?.resource as unknown as {
+      date: string;
+      section: { title: string }[];
+    };
+    expect(composition.section.map((section) => section.title)).toEqual(['Chief complaints']);
+    expect(composition.date).toBe(response.body.data.encounter.endedAt);
+  });
+
+  it('stores nothing when the visit ends with nothing recorded', async () => {
+    const empty = (await post(doctor, visits).expect(201)).body.data.id;
+    const response = await post(doctor, `${visits}/${empty}/complete`).expect(200);
     expect(response.body.data.records).toEqual([]);
-    expect(await bundles(encounterId)).toHaveLength(0);
+    expect(await allBundles(empty)).toHaveLength(0);
   });
 });
 
@@ -143,8 +165,11 @@ describe('the prescription record of a visit', () => {
     });
 
     const response = await post(doctor, `${visits}/${encounterId}/complete`).expect(200);
-    expect(response.body.data.records).toHaveLength(1);
-    expect(response.body.data.records[0]).toMatchObject({ hiType: 'Prescription' });
+    // The medicines are a prescription, and they are part of the visit's note.
+    expect(response.body.data.records.map((r: { hiType: string }) => r.hiType)).toEqual([
+      'Prescription',
+      'OPConsultation',
+    ]);
 
     const [row] = await bundles(encounterId);
     expect(row).toMatchObject({ hiType: 'Prescription', patientProfileId: patient });
@@ -202,12 +227,14 @@ describe('the prescription record of a visit', () => {
     const [before] = await bundles(encounterId);
     expect(await records.storeForEncounter(ORG.hdmc, encounterId)).toEqual([
       expect.objectContaining({ hiType: 'Prescription', changed: false }),
+      expect.objectContaining({ hiType: 'OPConsultation', changed: false }),
     ]);
     expect((await bundles(encounterId))[0]?.updatedAt).toEqual(before?.updatedAt);
 
     await sign(encounterId, 'metformin500', '2026-12-01T05:20:00.000Z');
     expect(await records.storeForEncounter(ORG.hdmc, encounterId)).toEqual([
-      expect.objectContaining({ changed: true }),
+      expect.objectContaining({ hiType: 'Prescription', changed: true }),
+      expect.objectContaining({ hiType: 'OPConsultation', changed: true }),
     ]);
     const after = await bundles(encounterId);
     expect(after).toHaveLength(1);
@@ -218,6 +245,136 @@ describe('the prescription record of a visit', () => {
     expect((await records.read(ORG.hdmc, encounterId, 'Prescription'))?.type).toBe('document');
     expect(await records.read(ORG.lakeview, encounterId, 'Prescription')).toBeNull();
     const types = await records.hiTypesByEncounter(ORG.hdmc, [encounterId]);
-    expect(types.get(encounterId)).toEqual(['Prescription']);
+    expect(types.get(encounterId)).toEqual(['OPConsultation', 'Prescription']);
+  });
+});
+
+describe('the other records of a visit', () => {
+  let encounterId: string;
+  const stored = async (hiType: string) =>
+    (await bundles(encounterId, hiType))[0]?.bundle as unknown as FhirDocumentBundle;
+  const of = (bundle: FhirDocumentBundle, type: string) =>
+    bundle.entry.filter((entry) => entry.resource.resourceType === type).map((e) => e.resource);
+
+  beforeAll(async () => {
+    encounterId = (await post(doctor, visits, { reasonForVisit: 'Made-up review' }).expect(201))
+      .body.data.id;
+    const base = { organizationId: ORG.hdmc, patientProfileId: patient, encounterId };
+    const entered = { recordSource: 'CLINICIAN_ENTERED' as const };
+    await db.condition.createMany({
+      data: [
+        { ...base, ...entered, display: 'Made-up finding' },
+        // Entered in error: it is not part of the visit's note.
+        { ...base, ...entered, display: 'Mistake', recordStatus: 'ENTERED_IN_ERROR' },
+      ],
+    });
+    await db.procedure.create({ data: { ...base, ...entered, display: 'Made-up dressing' } });
+    await db.immunization.create({
+      data: {
+        ...base,
+        ...entered,
+        vaccineName: 'Made-up influenza vaccine',
+        vaccineCode: 'LOCAL-1',
+        occurredOn: new Date('2026-12-02'),
+        doseNumber: 1,
+      },
+    });
+    const result = {
+      ...base,
+      recordSource: 'LAB_FEED' as const,
+      labTestId: labTestId('HBA1C'),
+      unit: '%',
+      effectiveAt: new Date('2026-12-01T03:00:00.000Z'),
+    };
+    await db.labResult.createMany({
+      data: [
+        { ...result, valueNumeric: 7.1, interpretation: 'HIGH' },
+        // A preliminary result may still change, so it is not shared.
+        { ...result, valueNumeric: 9.9, status: 'PRELIMINARY' },
+      ],
+    });
+    // A document row has no file behind it yet, so it makes no record.
+    await db.document.create({
+      data: {
+        ...base,
+        ...entered,
+        type: 'LAB_REPORT',
+        title: 'Made-up report',
+        objectKey: `made-up/${encounterId}`,
+        mimeType: 'application/pdf',
+        sizeBytes: 10,
+        sha256: 'made-up',
+        status: 'CLEAN',
+      },
+    });
+  });
+
+  it('are each stored as their own Bundle when the visit ends', async () => {
+    const response = await post(doctor, `${visits}/${encounterId}/complete`).expect(200);
+    expect(response.body.data.records.map((r: { hiType: string }) => r.hiType)).toEqual([
+      'OPConsultation',
+      'DiagnosticReport',
+      'ImmunizationRecord',
+    ]);
+    const rows = await allBundles(encounterId);
+    expect(rows.map((row) => row.hiType)).toEqual([
+      'DiagnosticReport',
+      'ImmunizationRecord',
+      'OPConsultation',
+    ]);
+    for (const row of rows) {
+      expect(checkDocumentBundle(row.bundle as unknown as FhirDocumentBundle)).toEqual([]);
+    }
+    expect(new Set(rows.map((row) => (row.bundle as { id: string }).id)).size).toBe(3);
+  });
+
+  it('the note holds what was recorded at the visit, without the entry made in error', async () => {
+    const note = await stored('OPConsultation');
+    const conditions = of(note, 'Condition').map((c) => (c.code as { text: string }).text);
+    expect(conditions).toEqual(['Made-up review', 'Made-up finding']);
+    expect(of(note, 'Procedure')).toHaveLength(1);
+    expect(of(note, 'MedicationRequest')).toHaveLength(0);
+    expect(JSON.stringify(note)).not.toContain('Mistake');
+  });
+
+  it('the report holds the reported result with the code of its test', async () => {
+    const report = await stored('DiagnosticReport');
+    const test = await db.labTest.findUniqueOrThrow({ where: { id: labTestId('HBA1C') } });
+    const observations = of(report, 'Observation');
+    expect(observations).toHaveLength(1);
+    expect(observations[0]).toMatchObject({
+      status: 'final',
+      valueQuantity: { value: 7.1, unit: '%' },
+      code: { text: test.name },
+    });
+    const coding = (observations[0]?.code as { coding?: { system: string; code: string }[] })
+      .coding;
+    if (test.loincCode) {
+      expect(coding).toEqual([
+        expect.objectContaining({ system: 'http://loinc.org', code: test.loincCode }),
+      ]);
+    } else expect(coding).toBeUndefined();
+    expect(of(report, 'DiagnosticReport')[0]?.result).toHaveLength(1);
+  });
+
+  it('the immunization record names the vaccine in words, without its unsourced code', async () => {
+    const record = await stored('ImmunizationRecord');
+    expect(of(record, 'Immunization')[0]).toMatchObject({
+      status: 'completed',
+      vaccineCode: { text: 'Made-up influenza vaccine' },
+      occurrenceDateTime: '2026-12-02',
+      primarySource: true,
+    });
+    expect(JSON.stringify(record)).not.toContain('LOCAL-1');
+  });
+
+  it('lists every record the visit has', async () => {
+    const types = await records.hiTypesByEncounter(ORG.hdmc, [encounterId]);
+    expect(types.get(encounterId)).toEqual([
+      'DiagnosticReport',
+      'ImmunizationRecord',
+      'OPConsultation',
+    ]);
+    expect(await bundles(encounterId, 'HealthDocumentRecord')).toHaveLength(0);
   });
 });

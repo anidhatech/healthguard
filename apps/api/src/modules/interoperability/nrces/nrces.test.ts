@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { checkDocumentBundle, uuidFrom, type RecordContext } from './document.js';
+import { buildDiagnosticReportBundle, type LabResultLine } from './diagnostic-report.js';
+import {
+  HI_TYPES,
+  checkDocumentBundle,
+  uuidFrom,
+  type FhirDocumentBundle,
+  type RecordContext,
+} from './document.js';
+import { buildHealthDocumentBundle } from './health-document.js';
+import { buildImmunizationBundle, type ImmunizationLine } from './immunization.js';
+import {
+  buildOpConsultationBundle,
+  hasConsultationContent,
+  type ConsultationContent,
+} from './op-consultation.js';
 import { buildPrescriptionBundle, type PrescriptionLine } from './prescription.js';
 
 // Every identity here is made up.
@@ -125,5 +139,305 @@ describe('checking a Bundle before it is stored', () => {
 
     const repeated = { ...bundle, entry: [...bundle.entry, bundle.entry[1]!] };
     expect(checkDocumentBundle(repeated).join(' ')).toMatch(/used twice/);
+  });
+});
+
+// The four other record types -------------------------------------------------
+
+const at = new Date('2026-11-30T05:40:00Z');
+const id = (suffix: string) => `019f0000-0000-7000-8000-0000000302${suffix}`;
+const consultation = (over: Partial<ConsultationContent> = {}): ConsultationContent => ({
+  at,
+  reasonForVisit: 'Made-up tiredness for two weeks',
+  clinicalNotes: null,
+  conditions: [
+    {
+      id: id('a1'),
+      codeSystem: 'ICD-10',
+      code: 'E11',
+      display: 'Type 2 diabetes mellitus',
+      clinicalStatus: 'ACTIVE',
+      verification: 'CONFIRMED',
+      onsetDate: new Date('2024-02-10'),
+      abatementDate: new Date('2025-01-01'),
+      note: null,
+      recordedAt: at,
+    },
+  ],
+  allergies: [
+    {
+      id: id('a2'),
+      substance: 'Made-up substance',
+      type: 'ALLERGY',
+      category: 'MEDICATION',
+      criticality: 'UNABLE_TO_ASSESS',
+      clinicalStatus: 'ACTIVE',
+      verification: 'PROVISIONAL',
+      reaction: 'Hives',
+      severity: 'MODERATE',
+      onsetDate: null,
+      recordedAt: at,
+    },
+  ],
+  procedures: [
+    {
+      id: id('a3'),
+      codeSystem: 'LOCAL',
+      code: 'X1',
+      display: 'Made-up dressing',
+      status: 'COMPLETED',
+      performedOn: new Date('2026-11-30'),
+      outcome: null,
+      note: null,
+    },
+  ],
+  medicines: [line()],
+  ...over,
+});
+const result = (over: Partial<LabResultLine> = {}): LabResultLine => ({
+  id: id('b1'),
+  test: { name: 'Made-up haemoglobin A1c', loincCode: '4548-4' },
+  valueNumeric: 7.2,
+  valueText: null,
+  unit: '%',
+  referenceLow: 4,
+  referenceHigh: 5.6,
+  referenceText: null,
+  interpretation: 'HIGH',
+  effectiveAt: new Date('2026-11-29T03:00:00Z'),
+  issuedAt: new Date('2026-11-29T09:00:00Z'),
+  status: 'FINAL',
+  performingLab: 'Made Up Lab',
+  ...over,
+});
+const vaccine = (over: Partial<ImmunizationLine> = {}): ImmunizationLine => ({
+  id: id('c1'),
+  vaccineName: 'Made-up influenza vaccine',
+  status: 'COMPLETED',
+  occurredOn: new Date('2026-11-30'),
+  doseNumber: 1,
+  lotNumber: 'LOT-MADE-UP',
+  performerText: null,
+  primarySource: true,
+  ...over,
+});
+const file = {
+  id: id('d1'),
+  type: 'LAB_REPORT',
+  title: 'Made-up <report>',
+  mimeType: 'application/pdf',
+  data: Buffer.from('%PDF-1.4 made up').toString('base64'),
+  createdAt: at,
+};
+
+const all = (bundle: FhirDocumentBundle, type: string) =>
+  bundle.entry.filter((entry) => entry.resource.resourceType === type).map((e) => e.resource);
+const composition = (bundle: FhirDocumentBundle) =>
+  bundle.entry[0]!.resource as unknown as {
+    meta: { profile: string[] };
+    type: { coding: { system: string; code: string }[] };
+    section: { title: string; code?: { coding: { code: string }[] }; entry: { type: string }[] }[];
+    attester?: unknown;
+    relatesTo?: unknown;
+    text: { div: string };
+  };
+
+describe('every record type', () => {
+  const built: Record<(typeof HI_TYPES)[number], FhirDocumentBundle> = {
+    Prescription: buildPrescriptionBundle(context, [line()]),
+    OPConsultation: buildOpConsultationBundle(context, consultation()),
+    DiagnosticReport: buildDiagnosticReportBundle(context, [result()]),
+    ImmunizationRecord: buildImmunizationBundle(context, [vaccine()], at),
+    HealthDocumentRecord: buildHealthDocumentBundle(context, [file], at),
+  };
+  // The code that tells a receiver which record this is. Each is fixed by its
+  // own NRCeS profile, or for the diagnostic report shown by its example.
+  const expected: Record<(typeof HI_TYPES)[number], [string, string]> = {
+    Prescription: ['PrescriptionRecord', '440545006'],
+    OPConsultation: ['OPConsultRecord', '371530004'],
+    DiagnosticReport: ['DiagnosticReportRecord', '721981007'],
+    ImmunizationRecord: ['ImmunizationRecord', '41000179103'],
+    HealthDocumentRecord: ['HealthDocumentRecord', '419891008'],
+  };
+
+  it.each(HI_TYPES)('%s is a whole document with its own profile and type code', (hiType) => {
+    const bundle = built[hiType];
+    expect(checkDocumentBundle(bundle)).toEqual([]);
+    const [profile, code] = expected[hiType];
+    expect(composition(bundle).meta.profile).toEqual([
+      `https://nrces.in/ndhm/fhir/r4/StructureDefinition/${profile}`,
+    ]);
+    expect(composition(bundle).type.coding).toEqual([
+      expect.objectContaining({ system: 'http://snomed.info/sct', code }),
+    ]);
+    // Nobody attested it and it replaces nothing, so neither element is there.
+    expect(composition(bundle).attester).toBeUndefined();
+    expect(composition(bundle).relatesTo).toBeUndefined();
+    for (const { resource } of bundle.entry) {
+      expect((resource.text as { div: string }).div).toContain('<p>');
+    }
+    expect(bundle.id).toBe(uuidFrom('bundle', context.encounter.id, hiType));
+  });
+
+  it('gives each record of one visit its own Bundle and Composition id', () => {
+    const ids = Object.values(built).flatMap((bundle) => [bundle.id, bundle.entry[0]!.resource.id]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('a consultation note', () => {
+  it('has a section for each thing recorded and none for what was not', () => {
+    const full = composition(buildOpConsultationBundle(context, consultation()));
+    expect(full.section.map((section) => [section.title, section.code?.coding[0]?.code])).toEqual([
+      ['Chief complaints', '422843007'],
+      ['Allergies', '722446000'],
+      ['Medical history', '371529009'],
+      ['Medications', '721912009'],
+      ['Procedure', '371525003'],
+    ]);
+    const only = composition(
+      buildOpConsultationBundle(
+        context,
+        consultation({ conditions: [], allergies: [], procedures: [], medicines: [] }),
+      ),
+    );
+    expect(only.section.map((section) => section.title)).toEqual(['Chief complaints']);
+    expect(only.section[0]?.entry).toEqual([expect.objectContaining({ type: 'Condition' })]);
+  });
+
+  it('is not written for a visit with nothing recorded', () => {
+    const empty = consultation({
+      reasonForVisit: '  ',
+      conditions: [],
+      allergies: [],
+      procedures: [],
+      medicines: [],
+    });
+    expect(hasConsultationContent(empty)).toBe(false);
+    expect(() => buildOpConsultationBundle(context, empty)).toThrow(/something recorded/);
+  });
+
+  it('carries a code only from a system a receiver knows, and the words always', () => {
+    const bundle = buildOpConsultationBundle(context, consultation());
+    const [complaint, diagnosis] = all(bundle, 'Condition');
+    expect(complaint?.code).toEqual({ text: 'Made-up tiredness for two weeks' });
+    expect(diagnosis?.code).toEqual({
+      coding: [
+        {
+          system: 'http://hl7.org/fhir/sid/icd-10',
+          code: 'E11',
+          display: 'Type 2 diabetes mellitus',
+        },
+      ],
+      text: 'Type 2 diabetes mellitus',
+    });
+    expect(all(bundle, 'Procedure')[0]?.code).toEqual({ text: 'Made-up dressing' });
+    expect(all(bundle, 'AllergyIntolerance')[0]).toMatchObject({
+      code: { text: 'Made-up substance' },
+      criticality: 'unable-to-assess',
+      reaction: [{ manifestation: [{ text: 'Hives' }], severity: 'moderate' }],
+    });
+  });
+
+  it('does not say an active condition has ended, or call an allergy provisional', () => {
+    const bundle = buildOpConsultationBundle(context, consultation());
+    expect(all(bundle, 'Condition')[1]?.abatementDateTime).toBeUndefined();
+    const verification = all(bundle, 'AllergyIntolerance')[0]?.verificationStatus as {
+      coding: { code: string }[];
+    };
+    expect(verification.coding[0]?.code).toBe('unconfirmed');
+  });
+
+  it('carries the same medicine orders as the prescription', () => {
+    const note = buildOpConsultationBundle(context, consultation());
+    const prescription = buildPrescriptionBundle(context, [line()]);
+    expect(all(note, 'MedicationRequest')).toEqual(all(prescription, 'MedicationRequest'));
+  });
+});
+
+describe('a diagnostic report', () => {
+  it('is one report with every result of the visit under it', () => {
+    const second = result({
+      id: id('b2'),
+      test: { name: 'Made-up culture', loincCode: null },
+      valueNumeric: null,
+      valueText: 'No growth',
+      referenceLow: null,
+      referenceHigh: null,
+      interpretation: null,
+      status: 'AMENDED',
+      performingLab: null,
+    });
+    const bundle = buildDiagnosticReportBundle(context, [result(), second]);
+    expect(composition(bundle).section).toHaveLength(1);
+    expect(composition(bundle).section[0]?.entry).toEqual([
+      expect.objectContaining({ type: 'DiagnosticReport' }),
+    ]);
+    const [report] = all(bundle, 'DiagnosticReport');
+    expect(report).toMatchObject({ status: 'amended', code: { text: 'Laboratory report' } });
+    expect((report?.code as { coding?: unknown }).coding).toBeUndefined();
+    expect(report?.result).toHaveLength(2);
+    const [numeric, text] = all(bundle, 'Observation');
+    expect(numeric).toMatchObject({
+      status: 'final',
+      code: { coding: [{ system: 'http://loinc.org', code: '4548-4' }] },
+      valueQuantity: { value: 7.2, unit: '%' },
+      referenceRange: [{ low: { value: 4 }, high: { value: 5.6 } }],
+      performer: [{ display: 'Made Up Lab' }],
+    });
+    expect(text).toMatchObject({ status: 'amended', valueString: 'No growth' });
+    expect((text?.code as { coding?: unknown }).coding).toBeUndefined();
+    expect(text?.referenceRange).toBeUndefined();
+    expect(checkDocumentBundle(bundle)).toEqual([]);
+  });
+
+  it('takes the code of its test when it is one test', () => {
+    const [report] = all(buildDiagnosticReportBundle(context, [result()]), 'DiagnosticReport');
+    expect(report?.code).toMatchObject({ coding: [{ code: '4548-4' }] });
+    expect(report?.issued).toBe('2026-11-29T09:00:00.000Z');
+  });
+});
+
+describe('an immunization record', () => {
+  it('names the vaccine in words and says when one was not given', () => {
+    const bundle = buildImmunizationBundle(
+      context,
+      [vaccine(), vaccine({ id: id('c2'), status: 'NOT_DONE', doseNumber: null, lotNumber: null })],
+      at,
+    );
+    const [given, refused] = all(bundle, 'Immunization');
+    expect(given).toMatchObject({
+      status: 'completed',
+      vaccineCode: { text: 'Made-up influenza vaccine' },
+      occurrenceDateTime: '2026-11-30',
+      primarySource: true,
+      lotNumber: 'LOT-MADE-UP',
+      protocolApplied: [{ doseNumberPositiveInt: 1 }],
+    });
+    expect(refused?.status).toBe('not-done');
+    expect(refused?.protocolApplied).toBeUndefined();
+    expect(composition(bundle).section[0]?.code?.coding[0]?.code).toBe('41000179103');
+  });
+});
+
+describe('a health document record', () => {
+  it('attaches the file whole and escapes its title', () => {
+    const bundle = buildHealthDocumentBundle(context, [file], at);
+    const [reference] = all(bundle, 'DocumentReference');
+    expect(reference).toMatchObject({
+      status: 'current',
+      docStatus: 'final',
+      type: { coding: [{ code: '4241000179101' }], text: 'Laboratory report' },
+      content: [{ attachment: { contentType: 'application/pdf', data: file.data } }],
+    });
+    expect((reference?.text as { div: string }).div).toContain('Made-up &lt;report&gt;');
+    expect(composition(bundle).section[0]?.code).toBeUndefined();
+  });
+
+  it('is not written for a file with nothing in it', () => {
+    expect(() => buildHealthDocumentBundle(context, [{ ...file, data: '' }], at)).toThrow(
+      /no content/,
+    );
+    expect(() => buildHealthDocumentBundle(context, [], at)).toThrow(/at least one/);
   });
 });

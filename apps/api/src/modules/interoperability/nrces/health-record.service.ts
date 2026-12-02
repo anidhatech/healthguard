@@ -9,6 +9,13 @@ import {
   type HiType,
   type RecordContext,
 } from './document.js';
+import { buildDiagnosticReportBundle, type LabResultLine } from './diagnostic-report.js';
+import { buildImmunizationBundle, type ImmunizationLine } from './immunization.js';
+import {
+  buildOpConsultationBundle,
+  hasConsultationContent,
+  type ConsultationContent,
+} from './op-consultation.js';
 import { buildPrescriptionBundle, type PrescriptionLine } from './prescription.js';
 
 export interface StoredRecord {
@@ -83,19 +90,44 @@ export class HealthRecordService {
       },
     };
 
+    // When the record was closed: the end of the visit, so the same visit gives the same record.
+    const at = encounter.endedAt ?? encounter.startedAt ?? encounter.createdAt;
+    const key = {
+      organizationId,
+      encounterId: encounter.id,
+      patientProfileId: encounter.patient.id,
+    };
     const stored: StoredRecord[] = [];
-    const lines = await this.prescriptionLines(organizationId, encounterId);
-    if (lines.length > 0) {
+    const keep = async (hiType: HiType, bundle: FhirDocumentBundle) => {
       stored.push(
-        await this.store(
-          organizationId,
-          encounter.id,
-          encounter.patient.id,
-          'Prescription',
-          buildPrescriptionBundle(context, lines),
-        ),
+        await this.store(key.organizationId, key.encounterId, key.patientProfileId, hiType, bundle),
       );
+    };
+
+    const lines = await this.prescriptionLines(organizationId, encounterId);
+    if (lines.length > 0) await keep('Prescription', buildPrescriptionBundle(context, lines));
+
+    // An admission is not an outpatient consultation; its record is the discharge summary.
+    if (encounter.type !== 'INPATIENT') {
+      const consultation = await this.consultation(organizationId, encounter, at, lines);
+      if (hasConsultationContent(consultation)) {
+        await keep('OPConsultation', buildOpConsultationBundle(context, consultation));
+      }
     }
+
+    const results = await this.labResultLines(organizationId, encounterId);
+    if (results.length > 0) {
+      await keep('DiagnosticReport', buildDiagnosticReportBundle(context, results));
+    }
+
+    const vaccines = await this.immunizationLines(organizationId, encounterId);
+    if (vaccines.length > 0) {
+      await keep('ImmunizationRecord', buildImmunizationBundle(context, vaccines, at));
+    }
+
+    // No HealthDocumentRecord yet: a document here is a row with no file behind
+    // it, and a record that attaches nothing shares nothing. The builder is in
+    // `health-document.ts` for when file storage exists.
     return stored;
   }
 
@@ -129,6 +161,119 @@ export class HealthRecordService {
       ]);
     }
     return byEncounter;
+  }
+
+  /** What was recorded against the visit itself. History recorded elsewhere is not this visit's note. */
+  private async consultation(
+    organizationId: string,
+    encounter: { id: string; reasonForVisit: string | null; clinicalNotes: string | null },
+    at: Date,
+    medicines: PrescriptionLine[],
+  ): Promise<ConsultationContent> {
+    const db = this.prisma.tenant(organizationId);
+    const where = { encounterId: encounter.id, recordStatus: 'ACTIVE' as const };
+    const orderBy = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
+    const [conditions, allergies, procedures] = await Promise.all([
+      db.condition.findMany({ where, orderBy }),
+      db.allergy.findMany({ where, orderBy }),
+      db.procedure.findMany({ where, orderBy }),
+    ]);
+    return {
+      at,
+      reasonForVisit: encounter.reasonForVisit,
+      clinicalNotes: encounter.clinicalNotes,
+      medicines,
+      conditions: conditions.map((row) => ({
+        id: row.id,
+        codeSystem: row.codeSystem,
+        code: row.code,
+        display: row.display,
+        clinicalStatus: row.clinicalStatus,
+        verification: row.clinicalVerification,
+        onsetDate: row.onsetDate,
+        abatementDate: row.abatementDate,
+        note: row.note,
+        recordedAt: row.createdAt,
+      })),
+      allergies: allergies.map((row) => ({
+        id: row.id,
+        substance: row.substance,
+        type: row.type,
+        category: row.category,
+        criticality: row.criticality,
+        clinicalStatus: row.clinicalStatus,
+        verification: row.clinicalVerification,
+        reaction: row.reaction,
+        severity: row.severity,
+        onsetDate: row.onsetDate,
+        recordedAt: row.createdAt,
+      })),
+      procedures: procedures.map((row) => ({
+        id: row.id,
+        codeSystem: row.codeSystem,
+        code: row.code,
+        display: row.display,
+        status: row.status,
+        performedOn: row.performedOn,
+        outcome: row.outcome,
+        note: row.note,
+      })),
+    };
+  }
+
+  /** Reported results only: a preliminary result may still change, and is not shared. */
+  private async labResultLines(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<LabResultLine[]> {
+    const rows = await this.prisma.tenant(organizationId).labResult.findMany({
+      where: { encounterId, recordStatus: 'ACTIVE', status: { in: ['FINAL', 'AMENDED'] } },
+      include: { labTest: true },
+      orderBy: [{ effectiveAt: 'asc' }, { id: 'asc' }],
+    });
+    const number = (value: { toString(): string } | null) =>
+      value === null ? null : Number(value);
+    return rows.flatMap((row) =>
+      row.status === 'PRELIMINARY'
+        ? []
+        : [
+            {
+              id: row.id,
+              test: { name: row.labTest.name, loincCode: row.labTest.loincCode },
+              valueNumeric: number(row.valueNumeric),
+              valueText: row.valueText,
+              unit: row.unit,
+              referenceLow: number(row.referenceLow),
+              referenceHigh: number(row.referenceHigh),
+              referenceText: row.labTest.referenceText,
+              interpretation: row.interpretation,
+              effectiveAt: row.effectiveAt,
+              issuedAt: row.issuedAt,
+              status: row.status,
+              performingLab: row.performingLab,
+            } satisfies LabResultLine,
+          ],
+    );
+  }
+
+  private async immunizationLines(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<ImmunizationLine[]> {
+    const rows = await this.prisma.tenant(organizationId).immunization.findMany({
+      where: { encounterId, recordStatus: 'ACTIVE' },
+      orderBy: [{ occurredOn: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      vaccineName: row.vaccineName,
+      status: row.status,
+      occurredOn: row.occurredOn,
+      doseNumber: row.doseNumber,
+      lotNumber: row.lotNumber,
+      performerText: row.performerText,
+      primarySource: row.recordSource === 'CLINICIAN_ENTERED',
+    }));
   }
 
   /** Signed medicines only: a draft is not a prescription, and neither is an entry made in error. */
