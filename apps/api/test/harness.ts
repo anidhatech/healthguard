@@ -28,6 +28,9 @@ export const testConfig = buildConfig({
   NODE_ENV: 'test',
   DATABASE_URL,
   DEMO_MODE: 'true',
+  // Whatever the local `.env` says, a test never builds the real ABDM adapter:
+  // a test that needs one swaps in a gateway that makes no network calls.
+  ABDM_ADAPTER: 'disabled',
   DEMO_AUTH_ENABLED: 'true',
   AI_PROVIDER: 'demo',
   ANTHROPIC_API_KEY: '',
