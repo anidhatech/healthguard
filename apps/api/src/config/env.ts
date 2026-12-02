@@ -77,6 +77,9 @@ export const EnvSchema = z
     // How long an accepted call waits for its callback before it is shown as
     // unanswered. ABDM publishes no timeout; this is this clinic's own window.
     ABDM_CALLBACK_WINDOW_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
+    // Base64 of 32 random bytes. Link tokens are encrypted with it before they
+    // are stored; without it no link token is asked for.
+    ABDM_LINK_TOKEN_KEY: z.string().optional(),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.DEMO_MODE && !env.ALLOW_DEMO_IN_PRODUCTION) {
@@ -95,6 +98,13 @@ export const EnvSchema = z
         code: 'custom',
         path: ['ANTHROPIC_API_KEY'],
         message: 'AI_PROVIDER=anthropic needs ANTHROPIC_API_KEY (or AI_FALLBACK_TO_DEMO=true)',
+      });
+    }
+    if (env.ABDM_LINK_TOKEN_KEY && Buffer.from(env.ABDM_LINK_TOKEN_KEY, 'base64').length !== 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ABDM_LINK_TOKEN_KEY'],
+        message: 'ABDM_LINK_TOKEN_KEY must be base64 of exactly 32 bytes',
       });
     }
     if (env.ABDM_ADAPTER === 'sandbox') {

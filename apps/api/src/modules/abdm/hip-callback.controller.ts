@@ -1,14 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  Controller,
-  HttpCode,
-  Inject,
-  Injectable,
-  Logger,
-  Module,
-  Post,
-  Req,
-} from '@nestjs/common';
+import { Controller, HttpCode, Inject, Injectable, Logger, Post, Req } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public, RawResponse } from '../../common/decorators.js';
@@ -39,8 +30,28 @@ export const HIP_CALLBACKS = {
 } as const;
 export type HipCallbackKind = keyof typeof HIP_CALLBACKS;
 
-/** What a handler is given once a delivery has been checked and recorded. */
-export type HipCallbackHandler = (exchange: AbdmExchange) => Promise<void>;
+/**
+ * What a handler is given once a delivery has been checked and recorded: the
+ * row, and the body as it arrived. The two differ only where a field is a
+ * credential, which the row never holds.
+ */
+export type HipCallbackHandler = (exchange: AbdmExchange, body: unknown) => Promise<void>;
+
+/** Fields of a delivery that are credentials. The row keeps their length, not their value. */
+const CREDENTIAL_FIELDS: Partial<Record<HipCallbackKind, string[]>> = {
+  LINK_TOKEN: ['linkToken'],
+};
+
+function withoutCredentials(kind: HipCallbackKind, body: unknown): unknown {
+  const fields = CREDENTIAL_FIELDS[kind];
+  if (!fields || typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  const kept: Record<string, unknown> = { ...(body as Record<string, unknown>) };
+  for (const field of fields) {
+    const value = kept[field];
+    if (typeof value === 'string') kept[field] = `[held apart: ${value.length} characters]`;
+  }
+  return kept;
+}
 
 const BEARER = /^Bearer\s+\S+/i;
 
@@ -71,7 +82,10 @@ function responseRequestId(body: unknown): string | null {
 @Injectable()
 export class HipCallbackService {
   private readonly logger = new Logger(HipCallbackService.name);
-  private readonly handlers = new Map<HipCallbackKind, HipCallbackHandler>();
+  private readonly handlers = new Map<
+    HipCallbackKind,
+    { handler: HipCallbackHandler; beforeAcknowledging: boolean }
+  >();
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -84,9 +98,17 @@ export class HipCallbackService {
     return this.config.env.ABDM_HIP_CALLBACKS === 'on' && this.gateway !== null;
   }
 
-  /** The service that acts on one kind of delivery registers itself here. */
-  register(kind: HipCallbackKind, handler: HipCallbackHandler): void {
-    this.handlers.set(kind, handler);
+  /**
+   * The service that acts on one kind of delivery registers itself here.
+   * `beforeAcknowledging` is for the one thing that must be kept before ABDM
+   * is told the delivery arrived; such a handler has to be quick.
+   */
+  register(
+    kind: HipCallbackKind,
+    handler: HipCallbackHandler,
+    options: { beforeAcknowledging?: boolean } = {},
+  ): void {
+    this.handlers.set(kind, { handler, beforeAcknowledging: options.beforeAcknowledging === true });
   }
 
   /**
@@ -128,7 +150,11 @@ export class HipCallbackService {
           throw Problems.forbidden('This callback is for another facility.');
         }
       }
-      ({ exchange, first } = await this.exchanges.answer(sent, { path, body, headers }));
+      ({ exchange, first } = await this.exchanges.answer(sent, {
+        path,
+        body: withoutCredentials(kind, body),
+        headers,
+      }));
     } else {
       const organization = facilityId
         ? await this.prisma.db.organization.findFirst({
@@ -154,17 +180,22 @@ export class HipCallbackService {
 
     // A repeat delivery changes nothing and starts nothing.
     if (!first) return;
-    const handler = this.handlers.get(kind);
-    if (!handler) {
+    const registered = this.handlers.get(kind);
+    if (!registered) {
       this.logger.warn({ kind, exchangeId: exchange.id }, 'ABDM callback recorded, no handler yet');
       return;
     }
-    void handler(exchange).catch((error: unknown) =>
+    const handled = registered.handler(exchange, body).catch((error: unknown) =>
       this.logger.error(
-        { kind, exchangeId: exchange.id, err: error instanceof Error ? error.message : 'unknown' },
+        {
+          kind,
+          exchangeId: exchange.id,
+          err: error instanceof Error ? error.message : 'unknown',
+        },
         'ABDM callback handler failed',
       ),
     );
+    if (registered.beforeAcknowledging) await handled;
   }
 }
 
@@ -255,10 +286,3 @@ export class HipCallbackController {
     return this.take('HEALTH_INFORMATION_REQUEST', request);
   }
 }
-
-@Module({
-  controllers: [HipCallbackController],
-  providers: [AbdmExchangeService, HipCallbackService],
-  exports: [AbdmExchangeService, HipCallbackService],
-})
-export class HipModule {}

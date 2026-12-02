@@ -103,6 +103,9 @@ beforeAll(async () => {
   await removeClinics();
   app = await startApp([{ provide: ABDM_GATEWAY, useValue: gateway }]);
   exchanges = app.get(AbdmExchangeService);
+  // These tests are about the log and the receiver. What is done with a link
+  // token has its own tests, so here its answer is handed to nobody.
+  app.get(HipCallbackService).register('LINK_TOKEN', () => Promise.resolve());
   await resetTo(app, 0);
   await db.organization.createMany({
     data: [
@@ -242,7 +245,8 @@ describe('the callback that answers a call', () => {
     expect(row).toMatchObject({
       state: 'ANSWERED',
       answerPath: 'hip/token/on-generate-token',
-      answerBody: body,
+      // The token is a credential: its length is kept, not its value.
+      answerBody: { ...body, linkToken: '[held apart: 18 characters]' },
       errorCode: null,
     });
     expect(row?.answeredAt).not.toBeNull();
@@ -259,7 +263,7 @@ describe('the callback that answers a call', () => {
     const [before] = await rows();
     await callback(ON_TOKEN, { ...first, linkToken: 'second' }).expect(202);
     const [after] = await rows();
-    expect(after?.answerBody).toEqual(first);
+    expect(after?.answerBody).toEqual({ ...first, linkToken: '[held apart: 5 characters]' });
     expect(after?.answeredAt).toEqual(before?.answeredAt);
   });
 

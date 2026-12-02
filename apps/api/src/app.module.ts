@@ -20,7 +20,7 @@ import { PrismaModule } from './infrastructure/prisma/prisma.service.js';
 import { RedisModule } from './infrastructure/redis/redis.service.js';
 import { AbdmModule } from './modules/abdm/abdm.module.js';
 import { AbhaModule } from './modules/abdm/abha.controller.js';
-import { HipModule } from './modules/abdm/hip-callback.controller.js';
+import { HipModule } from './modules/abdm/hip.module.js';
 import { CountersModule } from './modules/counters/counters.module.js';
 import { ActivityModule } from './modules/activity/activity.module.js';
 import { AdherenceModule } from './modules/adherence/adherence.module.js';

@@ -14,6 +14,12 @@ import {
   keyPairFromScalar,
   sharedSecret,
 } from './hi-crypto.js';
+import {
+  linkTokenRequest,
+  linkTokenTimes,
+  openLinkToken,
+  sealLinkToken,
+} from './hip-link-token.service.js';
 import { hipReadiness, isPublicCallbackAddress } from './hip-readiness.js';
 
 const { P, N, G } = HI_CURVE_PARAMETERS;
@@ -246,5 +252,63 @@ describe('what is kept of a header', () => {
       { name: 'x-hip-id', length: 12 },
     ]);
     expect(JSON.stringify(summary)).not.toContain('made-up-token');
+  });
+});
+
+describe('a link token at rest', () => {
+  const key = randomBytes(32);
+  const row = 'clinic|patient|made.up@sbx';
+
+  it('is sealed differently each time and opens only with its key, on its own row', () => {
+    const sealed = sealLinkToken(key, 'made-up-token', row);
+    expect(sealed).not.toContain('made-up-token');
+    expect(sealLinkToken(key, 'made-up-token', row)).not.toBe(sealed);
+    expect(openLinkToken(key, sealed, row)).toBe('made-up-token');
+    expect(() => openLinkToken(randomBytes(32), sealed, row)).toThrow();
+    expect(() => openLinkToken(key, sealed, 'clinic|another|made.up@sbx')).toThrow();
+    expect(() => openLinkToken(key, 'made-up-token', row)).toThrow(/sealed/);
+  });
+
+  it('takes its dates from the token when it names them, and assumes 180 days when it does not', () => {
+    const now = new Date('2026-12-02T00:00:00.000Z');
+    const claims = Buffer.from(JSON.stringify({ iat: 1_800_000_000, exp: 1_815_000_000 }));
+    expect(linkTokenTimes(`x.${claims.toString('base64url')}.y`, now)).toEqual({
+      issuedAt: new Date(1_800_000_000_000),
+      expiresAt: new Date(1_815_000_000_000),
+    });
+    for (const opaque of ['opaque', 'a.b.c', `x.${Buffer.from('[]').toString('base64url')}.y`]) {
+      expect(linkTokenTimes(opaque, now)).toEqual({
+        issuedAt: now,
+        expiresAt: new Date('2027-05-31T00:00:00.000Z'),
+      });
+    }
+  });
+});
+
+describe('the request for a link token', () => {
+  const patient = {
+    givenName: ' Made ',
+    familyName: 'Up',
+    sex: 'MALE' as const,
+    dateOfBirth: new Date('1971-01-01'),
+    abhaNumber: '91-0000-0000-0601',
+  };
+
+  it('sends the ABHA number as a number, and the year of birth alone', () => {
+    expect(linkTokenRequest(patient, 'made.up@sbx')).toEqual({
+      abhaNumber: 91000000000601,
+      abhaAddress: 'made.up@sbx',
+      name: 'Made Up',
+      gender: 'M',
+      yearOfBirth: 1971,
+    });
+  });
+
+  it('leaves out an ABHA number that is absent or not 14 digits', () => {
+    for (const abhaNumber of [null, '', '1234']) {
+      const body = linkTokenRequest({ ...patient, familyName: null, abhaNumber }, 'made.up@sbx');
+      expect(body).not.toHaveProperty('abhaNumber');
+      expect(body.name).toBe('Made');
+    }
   });
 });
