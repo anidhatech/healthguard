@@ -642,6 +642,8 @@ model Organization {
   notifications  Notification[]
   provenance     SourceProvenance[]
   counters       Counter[]
+  abdmExchanges  AbdmExchange[]
+  abdmConsents   AbdmConsentArtefact[]
 }
 
 model OrganizationMember {
@@ -744,6 +746,10 @@ model PatientProfile {
   aiInteractions    AIInteraction[]
   aiRecommendations AIRecommendation[]
   queueEntries      QueueEntry[]
+  abdmLinkTokens    AbdmLinkToken[]
+  careContextLinks  CareContextLink[]
+  abdmConsents      AbdmConsentArtefact[]
+  recordBundles     HealthRecordBundle[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, mrn])
@@ -804,6 +810,201 @@ model QueueEntry {
   @@unique([organizationId, counterId, serviceDate, tokenNumber])
   @@index([organizationId, counterId, status])
   @@index([organizationId, patientProfileId])
+}
+
+// ===================================================================
+// ABDM Milestone 2: the clinic as a health information provider
+// ===================================================================
+
+enum AbdmExchangeDirection {
+  /// A call this clinic sent, answered later on a callback.
+  OUTBOUND
+  /// A request ABDM sent, which this clinic has to reply to.
+  INBOUND
+}
+
+enum AbdmExchangeState {
+  /// Outbound: recorded and in the air. Written before the call is sent.
+  SENT
+  /// Outbound: ABDM took the request (202). This is receipt, not the outcome.
+  ACCEPTED
+  /// Outbound: the callback arrived. It may carry an error; see `errorCode`.
+  ANSWERED
+  /// Outbound: refused at once (a synchronous 4xx or 5xx). Nothing was ever pending.
+  REFUSED
+  /// Outbound: no response came back from ABDM at all.
+  UNREACHED
+  /// Outbound: accepted, then nothing arrived in the window this clinic waits.
+  NO_ANSWER
+  /// Inbound: ABDM asked and this clinic has not replied yet.
+  RECEIVED
+  /// Inbound: this clinic's reply was accepted by ABDM.
+  REPLIED
+  /// Inbound: this clinic's reply was refused or never reached ABDM.
+  REPLY_FAILED
+}
+
+/// One call and the callback that answers it, or one request from ABDM and the
+/// reply to it, joined by the REQUEST-ID. Header values are never stored: only
+/// their names and lengths.
+model AbdmExchange {
+  id               String                @id @default(uuid(7)) @db.Uuid
+  organizationId   String                @db.Uuid
+  direction        AbdmExchangeDirection
+  /// Outbound: the REQUEST-ID this clinic sent. Inbound: the one ABDM sent.
+  requestId        String
+  /// What the exchange is for, such as `LINK_TOKEN` or `DISCOVER`.
+  kind             String
+  path             String
+  state            AbdmExchangeState
+  patientProfileId String?               @db.Uuid
+  encounterId      String?               @db.Uuid
+  /// Outbound: the body sent. Inbound: the whole body as it arrived.
+  requestBody      Json?
+  /// Inbound, and the callback of an outbound call: header names with lengths.
+  headerNames      Json?
+  /// Inbound: whether the delivery carried a bearer token.
+  bearerPresent    Boolean?
+  httpStatus       Int?
+  errorCode        String?
+  errorMessage     String?
+  /// Outbound: the path the callback arrived on, and its whole body.
+  answerPath       String?
+  answerBody       Json?
+  /// Inbound: the reply this clinic sent, its REQUEST-ID and ABDM's status for it.
+  replyPath        String?
+  replyRequestId   String?
+  replyStatus      Int?
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
+  acceptedAt       DateTime?             @db.Timestamptz(3)
+  answeredAt       DateTime?             @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@unique([direction, requestId])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, patientProfileId, createdAt(sort: Desc)])
+  @@index([state, acceptedAt])
+}
+
+/// The link token ABDM issued for one patient and one ABHA address. It is
+/// reused for every later link until it expires.
+model AbdmLinkToken {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  organizationId   String   @db.Uuid
+  patientProfileId String   @db.Uuid
+  abhaAddress      String
+  /// A credential. Never logged and never returned by any endpoint.
+  token            String
+  issuedAt         DateTime @db.Timestamptz(3)
+  expiresAt        DateTime @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  patient PatientProfile @relation(fields: [organizationId, patientProfileId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, patientProfileId, abhaAddress])
+}
+
+enum CareContextLinkState {
+  /// The visit exists and no other facility can find it yet.
+  UNLINKED
+  /// A link request is with ABDM.
+  LINKING
+  LINKED
+  /// The last attempt was refused. The exchange it points at says why.
+  FAILED
+}
+
+/// Where one visit stands with ABDM. A care context is a visit: its reference
+/// number is the encounter id, and its display name carries no clinical detail.
+model CareContextLink {
+  id               String               @id @default(uuid(7)) @db.Uuid
+  organizationId   String               @db.Uuid
+  encounterId      String               @db.Uuid
+  patientProfileId String               @db.Uuid
+  display          String
+  hiTypes          String[]
+  state            CareContextLinkState @default(UNLINKED)
+  /// `HIP_INITIATED` or `USER_INITIATED`, once linked.
+  linkedVia        String?
+  abhaAddress      String?
+  linkedAt         DateTime?            @db.Timestamptz(3)
+  /// The exchange that last moved this link, kept so a refusal stays readable.
+  lastExchangeId   String?              @db.Uuid
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
+
+  encounter Encounter      @relation(fields: [organizationId, encounterId], references: [organizationId, id], onDelete: Restrict)
+  patient   PatientProfile @relation(fields: [organizationId, patientProfileId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, encounterId])
+  @@index([organizationId, patientProfileId, state])
+}
+
+/// One health record for one visit, as the FHIR document bundle that is shared
+/// when a consent asks for it. Checked before it is stored, and read only when
+/// it is needed: a list of visits never loads it.
+model HealthRecordBundle {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  organizationId   String   @db.Uuid
+  encounterId      String   @db.Uuid
+  patientProfileId String   @db.Uuid
+  /// ABDM's HI type, such as `Prescription`.
+  hiType           String
+  bundle           Json
+  sha256           String
+  sizeBytes        Int
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  encounter Encounter      @relation(fields: [organizationId, encounterId], references: [organizationId, id], onDelete: Restrict)
+  patient   PatientProfile @relation(fields: [organizationId, patientProfileId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, encounterId, hiType])
+  @@index([organizationId, patientProfileId])
+}
+
+enum AbdmConsentStatus {
+  GRANTED
+  REVOKED
+  EXPIRED
+  DENIED
+}
+
+/// A consent artefact ABDM notified this clinic of, stored whole. No record is
+/// shared unless a granted, unexpired artefact covers it.
+model AbdmConsentArtefact {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  organizationId   String            @db.Uuid
+  consentId        String
+  patientProfileId String?           @db.Uuid
+  abhaAddress      String?
+  status           AbdmConsentStatus
+  /// `consentDetail` exactly as ABDM sent it.
+  detail           Json?
+  signature        String?
+  hiTypes          String[]
+  dateFrom         DateTime?         @db.Timestamptz(3)
+  dateTo           DateTime?         @db.Timestamptz(3)
+  /// `permission.dataEraseAt`: no request is served after it.
+  expiresAt        DateTime?         @db.Timestamptz(3)
+  grantedAt        DateTime?         @db.Timestamptz(3)
+  revokedAt        DateTime?         @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      PatientProfile? @relation(fields: [organizationId, patientProfileId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, consentId])
+  @@index([organizationId, patientProfileId, status])
 }
 
 // ===================================================================
@@ -889,9 +1090,9 @@ model Encounter {
   createdAt        DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
 
-  patient         PatientProfile   @relation(fields: [organizationId, patientProfileId], references: [organizationId, id], onDelete: Restrict)
-  clinician       ClinicianProfile @relation(fields: [organizationId, clinicianId], references: [organizationId, id], onDelete: Restrict)
-  appointment     Appointment?     @relation(fields: [organizationId, appointmentId], references: [organizationId, id], onDelete: Restrict)
+  patient         PatientProfile       @relation(fields: [organizationId, patientProfileId], references: [organizationId, id], onDelete: Restrict)
+  clinician       ClinicianProfile     @relation(fields: [organizationId, clinicianId], references: [organizationId, id], onDelete: Restrict)
+  appointment     Appointment?         @relation(fields: [organizationId, appointmentId], references: [organizationId, id], onDelete: Restrict)
   conditions      Condition[]
   allergies       Allergy[]
   procedures      Procedure[]
@@ -901,6 +1102,8 @@ model Encounter {
   vitals          Vital[]
   documents       Document[]
   carePlans       CarePlan[]
+  careContextLink CareContextLink?
+  recordBundles   HealthRecordBundle[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, appointmentId])

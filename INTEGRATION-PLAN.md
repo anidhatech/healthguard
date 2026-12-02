@@ -2,6 +2,8 @@
 
 > **Status:** M1 is **not complete**. Functionality 1 (create ABHA by Aadhaar OTP) has run end to end against the sandbox. Of the three logins, the ABHA-address and Aadhaar-number calls answered in the sandbox; the ABHA-number login was refused and its fix is untested. None has been run through its screen against the sandbox. Functionalities 4 and 7 are not started. None of the 32 mandatory cases is recorded as passed.
 > **Updated:** 2026-11-20 · **Steps done:** 8 of 17 (47%)
+> **Later state of M1:** the line above and the step table in section 4 were last written on 2026-11-20. The tracker in section 6 is newer: 30 of 32 mandatory cases passed, with the two scan-and-share cases open for want of a facility id.
+> **Milestone 2:** plan in section 8, agreed by the owner on 2026-12-01. Steps done: 4 of 16 (25%), all of them local. No M2 call has been sent to the sandbox: there is no facility id yet.
 > **Skill:** `.claude/skills/abdm-m1` (catalogue version 2026.09.16) · **Run folder:** `abdm-ft/`
 > Never write a secret here: no token, client secret, OTP, password, Aadhaar number or patient identifier.
 
@@ -359,3 +361,101 @@ Run by the owner as tester, from the Mac, with `abdm:scaffold-create --resend-te
 Finding acted on: a resend is a fresh send with an empty `txnId`, and later calls use the newest id. The 60-second wait and the two-resend limit are still enforced on the screen and in the API.
 
 **Catalogue issue, for the owner to file if they wish.** The skill's guide for this functionality (create-abha-aadhaar-otp, "Resend") says "A resend reuses the `txnId` of the first send" for CRT_ABHA_106. In the sandbox on 2026-11-19 a resend carrying the first `txnId` was refused with HTTP 400 and no code or message, both seconds after the send and 65 seconds after it, while a send with an empty `txnId` was accepted and returned a new id.
+
+## 8. Milestone 2: health information provider
+
+> **Status:** agreed by the owner on 2026-12-01. Steps 1 to 4 are done; steps 7 and 13 are in progress. Everything built so far runs against a stand-in for ABDM. No M2 call has been sent to the sandbox.
+> **Skill:** `.claude/skills/abdm-m2` (catalogue version 2026.09.16), installed 2026-12-01 from `docs.abdm.gov.in/skills/abdm-m2.tar.gz`. It carries NHA's M2 workbook and the test matrix, which the plan's 13 cases were checked against. Its `abdm_report.py` differs from the M1 copy in `abdm-ft/`; the M2 run takes the M2 copy, in a way that leaves the M1 tracker intact (step 16).
+> **Steps done:** 4 of 16 (25%) · **Updated:** 2026-12-01
+
+### 8.1 Scope
+
+| | |
+|---|---|
+| Goal | Pass the 13 mandatory cases of ABDM's M2 "Building HIP" set (revised 21 October 2026) in the sandbox |
+| Role | HIP: link a visit to the patient's ABHA address, answer discovery and linking from a PHR app, and push encrypted records when a consent says so |
+| In scope | Record creation as NRCeS bundles; link token; HIP initiated linking; care-context update notify; SMS deep-link notify; user initiated linking (discover, init, confirm with our own OTP); consent notify; health information request, encrypted push and transfer notify |
+| Out of scope | M3 (asking other facilities for records), M4 registration calls except what decision 8 needs, production credentials, certification, WASA audit |
+| Does not change | The labelled simulation in `interoperability.module.ts` stays as it is for demo organizations. M2 runs only with `ABDM_ADAPTER=sandbox` and `DEMO_MODE=false` |
+
+### 8.2 What the codebase holds for M2
+
+Read from the tree on 2026-12-01.
+
+| Find | Where | Note |
+|---|---|---|
+| Outbound HTTP, request ids, timestamps, `X-CM-ID` | `apps/api/src/modules/abdm/abdm-http.client.ts` | Reused. It already takes extra headers, so `X-HIP-ID` and `X-LINK-TOKEN` need no change to it |
+| Gateway session token | `apps/api/src/modules/abdm/abdm-session.service.ts` | Reused |
+| Facility id (HIP id) | `Organization.hfrId` in `apps/api/prisma/schema.prisma:632`, unique | Exists. No clinic has one set |
+| Patient identifiers | `PatientProfile.abhaNumber`, `abhaAddress`, mobile, name, sex, date of birth | Enough for the link token and for a discovery match |
+| The visit | `Encounter` (`schema.prisma:872`), with conditions, medication plans, lab results, vitals and documents hanging off it | One care context per encounter. **No route creates an encounter**: `encounters.module.ts` only lists them, and only the seed writes them |
+| Records behind a visit | Prescriptions are signed through `prescribing.controller.ts`; `Document` holds uploads with a hash and size; lab results come from confirmed documents | No write route for an OP consultation note |
+| FHIR | `apps/api/src/modules/interoperability/fhir-export.ts` builds one `collection` bundle for a whole patient, with LOINC and SNOMED CT where the row has a code | Its own header says it is not a validated ABDM bundle. M2 needs one `document` bundle per visit per HI type, to the NRCeS profiles |
+| Inbound from ABDM | `PatientShareController` in `apps/api/src/modules/counters/counters.module.ts:230`: versioned `v3`, `@Public()`, answers at once and works afterwards, off unless `ABDM_SHARE_INBOUND=on` | The pattern for the nine M2 callbacks. It does not check the bearer token or `X-HIP-ID` yet |
+| Public URL | `API_PUBLIC_URL` defaults to localhost. The portal's Credentials page registers the callback address | None set. Every M2 answer arrives there |
+| Cryptography | `abdm-crypto.ts` (RSA for M1 fields). `node:crypto` has X25519, HKDF and AES-GCM | No Curve25519 exchange yet. Add at `apps/api/src/modules/abdm/hi-crypto.ts` |
+| Background work | BullMQ on Redis, `apps/api/src/worker.ts` | Linking after a record is saved, and the push, run here, never inside a request |
+| SMS | `NotificationChannel.SMS` exists as a value; no provider sends one | User initiated linking needs our own OTP to reach the patient's mobile |
+| State that outlives a session | None for ABDM exchanges. M1 journeys live in `abha-journey.store.ts` (Redis, short lived) | M2 needs tables: exchanges keyed by request id, link tokens, care-context link state, stored consents |
+
+### 8.3 Decisions needed from the owner
+
+Numbered on from section 3.
+
+8. **Facility id.** **Agreed by the owner, 2026-12-01: obtain it now.** It is not in hand yet. On 2026-11-22 the owner chose to obtain the facility id during Milestone 3. M2 cannot send its first call without one: every linking call carries `X-HIP-ID`, and the id must be linked to this client id. Steps 5 to 15 below are blocked until a sandbox facility id exists. Proposed: obtain it now, through the sandbox HFR and the NHPR portal or the M4 calls.
+9. **Sandbox portal lock.** Read on 2026-11-23: the portal keeps M2 locked until the M1 exit request is submitted. Whether that lock stops the sandbox calls themselves or only the M2 exit form is not known. Step 5 finds out.
+10. **Public callback address.** **Agreed by the owner, 2026-12-01: a tunnel from the Mac while building.** A tunnel from the Mac while building (chosen for scan and share on 2026-11-21), or a hosted address. The portal wants `https://`, no port, lower case.
+11. **HI types claimed.** **Agreed by the owner, 2026-12-01: the first five, the other three settled before the tester session.** The set asks for all eight, structured and PDF. The data model can back `Prescription`, `OPConsultation`, `DiagnosticReport`, `ImmunizationRecord` and `HealthDocumentRecord`; it has no admissions, invoices or wellness visits as such. Proposed: build the first five, starting with `Prescription`, and settle the other three before the tester session.
+12. **Entering a visit.** **Agreed by the owner, 2026-12-01.** The route is built for doctors only: the access policy (`DEFAULT_ACCESS_POLICY`, Security §4.2) gives nurses and care coordinators no rule for visits, and that policy was not widened without being asked. **Open: should nurses or coordinators open a visit?** The screen is not built yet.
+13. **Who sends the linking OTP.** User initiated linking has our system text an OTP to the patient. Proposed: pick an SMS provider for the clinic environment; until then the OTP is shown to the desk in a non-demo test clinic only, labelled as a test stand-in.
+14. **Test identities.** The M2 cases need a person with a sandbox ABHA address and the sandbox PHR app. The open question to ABDM support from 2026-11-23, on which identities the sandbox expects, applies here too.
+15. **The link token at rest.** `AbdmLinkToken.token` is a six-month credential and is stored as it arrives. The codebase has no field encryption helper. Nothing writes to the table yet; to settle before step 6.
+
+### 8.4 Steps
+
+| # | Step | Exit condition | Status | Evidence |
+|---|---|---|---|---|
+| 1 | Survey the codebase for M2 and write this section | Every row of 8.2 names a path or "none, add at" | done | This section, 2026-12-01 |
+| 2 | Owner agrees the plan and answers decisions 8, 10, 11 and 12 | Written agreement in the session | done | "Yes, agreed" in the session, 2026-12-01, to the plan and the four proposals |
+| 3 | Settings and readiness | With `ABDM_HIP_CALLBACKS=on` the callback paths answer only when the sandbox adapter is present, and 404 otherwise; a readiness check names a missing facility id (refuse locally) and a missing callback address (warn, send anyway); unit tests pass | done | 2026-12-01: `ABDM_HIP_CALLBACKS` and `ABDM_CALLBACK_WINDOW_SECONDS` in `env.ts` and `.env.example`; `hip-readiness.ts`; 6 readiness tests in `apps/api/src/modules/abdm/hip.test.ts`. The exit condition was reworded: the setting follows the rule `ABDM_SHARE_INBOUND` already uses, because the integration tests run the app with the adapter replaced |
+| 4 | Exchange log and callback receiver | Tables for exchanges, link tokens, care-context links and consents; one receiver for the nine inbound paths that answers at once, records the whole body and header names with lengths, and refuses a call with no bearer token or a facility id that is not ours; integration tests pass, including the refusal | done | 2026-12-01: migration `20261201090000_abdm_hip`; `abdm-exchange.service.ts`, `hip-callback.controller.ts`; `apps/api/test/hip-exchange.int.test.ts`, 19 tests against a stand-in for ABDM. They cover: the row written before the call goes out; a callback that arrives before the call returns; a synchronous refusal kept apart from an answer; a second delivery changing nothing; 401 with no bearer token, 404 for an answer to no call of ours, 403 for another facility. No handler acts on a delivery yet, so a request from ABDM is recorded and stays "not replied to" |
+| 5 | Preflight against the sandbox | Session token returned; `bridge-services` lists our callback address as active and our HIP id with type `HIP`; a POST from outside reaches the receiver | blocked on decisions 8 and 10 | |
+| 6 | Link token | `generate-token` returns 202 and `on-generate-token` arrives with `linkToken` and our request id; the token is stored against the patient and address; a refusal is kept, and a duplicate points back to it | pending | |
+| 7 | Visits and records as NRCeS bundles | A visit can be opened for a non-demo patient; each claimed HI type produces a `document` bundle for one visit that passes `abdm-docs` validation, stored against the visit before anything is sent | in progress | 2026-12-01, one HI type of five. Built: `POST /api/v1/patients/:patientId/encounters` and `.../:encounterId/complete` (doctors only, see decision 12); `Prescription` as a document bundle (`interoperability/nrces/`), checked and stored against the visit when it ends (`HealthRecordBundle`). Evidence: a made-up sample bundle returned no findings from the `abdm-docs` validator, which is a structural check against the NRCeS profiles (ndhm.in 6.5.0), not terminology and not certification; 7 unit tests and 10 integration tests (`hip-records.int.test.ts`), run in the demo organization. Not built: `OPConsultation`, `DiagnosticReport`, `ImmunizationRecord`, `HealthDocumentRecord`; the PDF form of any record; the "New visit" screen; a run for a non-demo patient. Route and dose unit carry words, not SNOMED CT codes; a medicine carries its code only when the formulary has one |
+| 8 | HIP initiated linking | Saving a record links its visit with no click: `link/carecontext` returns 202 and `on_carecontext` arrives with "Successfully Linked care context"; a second visit reuses the stored token; adding a record sends `context/notify` and `on-notify` says `SUCCESS` | pending | |
+| 9 | SMS deep link | A new record for a patient with a mobile and no ABHA address sends `sms/notify2`; `on-notify` says `SUCCESS` | pending | |
+| 10 | Discovery | An inbound discover is matched on mobile, then name, gender and year of birth within five years; `on-discover` returns 202 with only unlinked care contexts, or an error for no match | pending | |
+| 11 | Link init and confirm | `on-init` returns 202 with our reference and `DIRECT`; our OTP reaches the patient; `on-confirm` returns 202 with the selected care contexts only; a wrong OTP is refused | pending; needs decision 13 | |
+| 12 | Consent notify | A `GRANTED` notify is stored whole against the patient and acknowledged with 202; `REVOKED` and expiry mark it so; no request is served on a consent that is not live | pending | |
+| 13 | Encryption | `hi-crypto.ts` round trips a record with the Fidelius CLI in both directions, byte for byte; unit tests hold fixed vectors | in progress | 2026-12-01: `hi-crypto.ts` written (Curve25519 in Weierstrass form as Fidelius holds it, HKDF-SHA256, AES-256-GCM). 9 unit tests: the curve arithmetic gives the same public keys and shared secrets as Node's X25519, and a record encrypted by one side is read by the other. **Not proven against a peer:** the Fidelius CLI needs Java, which this Mac does not have, and downloading the CLI needs the owner's permission. Until that round trip, the 32 byte left-padded shared secret and the bare 65 byte public key are assumptions |
+| 14 | Health information request, push and notify | `on-request` returns 202 `ACKNOWLEDGED`; the push to `dataPushUrl` returns 202; every pushed care context is inside the stored consent and its date range; the transfer notify returns 202 | pending | |
+| 15 | Desk and integrator screens | A visit shows where its link stands without re-running anything; counts of visits not yet findable elsewhere; an integrator panel shows each exchange as one row, headers by name and length only | pending | |
+| 16 | Tester session over the 13 cases, then the documents | Every case is PASS in NHA's M2 workbook, with the manifest of case ids to request ids; `docs/ABDM_INTEGRATION.md`, `README.md` and `.env.example` match what was built | pending | |
+
+Steps 3, 4, 7 and 13, and the code of 6 and 8 to 15 against a stand-in for ABDM, need neither a facility id nor a tester. Steps 5, 6, 8 to 12 and 14 to 16 are not done until their exit conditions are seen against the sandbox, which needs both.
+
+Found while building, 2026-12-01: `prisma migrate dev` drafts a `DROP INDEX` for `QueueEntry_one_active_per_counter_patient`, the hand-written partial index from the counters migration, because the schema file cannot express it. The line was removed from the M2 migration by hand, and will be drafted again by the next migration unless it is removed again.
+
+Local test database: the M2 integration tests were run against a separate database, `healthguard_m2_test`, on the project's Postgres container, so that the new migration did not touch the `healthguard_test` database other checkouts use.
+
+### 8.5 Where each M2 touchpoint lands
+
+All new unless marked.
+
+| Touchpoint | File |
+|---|---|
+| Settings | `apps/api/src/config/env.ts`, `.env.example` (existing) |
+| Tables and migration | `apps/api/prisma/schema.prisma` (existing): `AbdmExchange`, `AbdmLinkToken`, `CareContextLink`, `AbdmConsentArtefact` |
+| Outbound M2 calls | `apps/api/src/modules/abdm/hip-gateway.client.ts` |
+| Exchange log and waiters | `apps/api/src/modules/abdm/abdm-exchange.service.ts` |
+| Callback receiver | `apps/api/src/modules/abdm/hip-callback.controller.ts`, in the shape of `PatientShareController` |
+| Linking, discovery, consent, data flow | `hip-linking.service.ts`, `hip-discovery.service.ts`, `hip-consent.service.ts`, `hip-data-flow.service.ts` under `apps/api/src/modules/abdm/` |
+| Record encryption | `apps/api/src/modules/abdm/hi-crypto.ts` |
+| NRCeS bundles per visit | `apps/api/src/modules/interoperability/nrces/`, beside `fhir-export.ts` (existing, unchanged) |
+| Jobs | `apps/api/src/worker.ts` (existing) |
+| Opening a visit | `apps/api/src/modules/encounters/encounters.module.ts` (existing) |
+| Shared schemas | `packages/shared/src/schemas/abdm-hip.ts` |
+| Screens | `apps/web/src/app/doctor/patient/[id]/` (existing) for the visit's link state; `apps/web/src/app/admin/abdm/` for the integrator panel |
+| Sandbox scripts | `apps/api/src/modules/abdm/hip-scaffold-*.ts`, run from the Mac like the M1 ones |
+| Tests | `apps/api/src/modules/abdm/*.test.ts`, `apps/api/test/hip-*.int.test.ts` |
+| Run folder | `abdm-ft/`, with NHA's M2 workbook copied from the skill |

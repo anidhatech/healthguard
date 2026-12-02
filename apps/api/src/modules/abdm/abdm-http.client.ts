@@ -21,6 +21,11 @@ export interface AbdmRequest {
   /** User token from an enrolment or a login, sent as `X-token: Bearer`. */
   userToken?: string;
   headers?: Record<string, string>;
+  /**
+   * The `REQUEST-ID` to send. Given when the caller has to record the call
+   * before it goes out, so that a callback which wins the race can be matched.
+   */
+  requestId?: string;
 }
 
 export interface AbdmResponse<T> {
@@ -151,7 +156,7 @@ export class AbdmHttpClient {
     request: AbdmRequest,
     accept: string,
   ): Promise<{ status: number; bytes: Buffer; contentType: string | null; requestId: string }> {
-    const requestId = randomUUID();
+    const requestId = request.requestId ?? randomUUID();
     const base = request.host === 'gateway' ? this.config.gatewayUrl : this.config.abhaUrl;
     const url = `${base.replace(/\/+$/, '')}${request.path}`;
     const headers: Record<string, string> = {

@@ -78,6 +78,29 @@ export const EncounterViewSchema = z.object({
 });
 export type EncounterView = z.infer<typeof EncounterViewSchema>;
 
+/** Opening a visit. A clinician opens their own; anyone else names the clinician. */
+export const OpenEncounterRequestSchema = z.strictObject({
+  type: z.enum(['OUTPATIENT', 'TELECONSULT', 'FOLLOW_UP', 'INPATIENT']).default('OUTPATIENT'),
+  reasonForVisit: z.string().trim().min(1).max(200).optional(),
+  clinicianId: UuidSchema.optional(),
+});
+export type OpenEncounterRequest = z.infer<typeof OpenEncounterRequestSchema>;
+
+export const EncounterParamsSchema = z.strictObject({
+  patientId: UuidSchema,
+  encounterId: UuidSchema,
+});
+export type EncounterParams = z.infer<typeof EncounterParamsSchema>;
+
+/** A visit that has ended, with the health records stored for it. */
+export const CompletedEncounterSchema = z.object({
+  encounter: EncounterViewSchema,
+  records: z.array(
+    z.object({ hiType: z.string(), sha256: z.string(), sizeBytes: z.number().int() }),
+  ),
+});
+export type CompletedEncounter = z.infer<typeof CompletedEncounterSchema>;
+
 export const TimelineEventSchema = z.object({
   id: z.string(),
   kind: z.literal('FACT'),

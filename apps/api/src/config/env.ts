@@ -70,6 +70,13 @@ export const EnvSchema = z
     ABDM_PHR_URL: z.url().default('https://phrsbx.abdm.gov.in'),
     // Sent as the token's `expiry`. The specification gives no unit; 3600 assumes seconds.
     ABDM_SHARE_TOKEN_EXPIRY: z.coerce.number().int().min(60).max(86_400).default(3600),
+    // Milestone 2. `on` lets ABDM post linking, discovery, consent and data
+    // request callbacks to /api/v3. Off until the clinic has a facility id and
+    // the callback address is registered with ABDM.
+    ABDM_HIP_CALLBACKS: z.enum(['off', 'on']).default('off'),
+    // How long an accepted call waits for its callback before it is shown as
+    // unanswered. ABDM publishes no timeout; this is this clinic's own window.
+    ABDM_CALLBACK_WINDOW_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.DEMO_MODE && !env.ALLOW_DEMO_IN_PRODUCTION) {
