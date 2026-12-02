@@ -4,6 +4,7 @@ import {
   compositionResource,
   dateOnly,
   documentBundle,
+  pdfBinary,
   narrative,
   recordParties,
   refTo,
@@ -102,21 +103,28 @@ export function medicationRequestResource(
   };
 }
 
+/** When the prescription was written: the last signature on it. */
+export const prescribedAt = (lines: PrescriptionLine[]) =>
+  lines.reduce(
+    (latest, line) => (line.signedAt > latest ? line.signedAt : latest),
+    lines[0]!.signedAt,
+  );
+
 /**
  * A prescription for one visit, to NRCeS's PrescriptionRecord profile. The
  * medicine carries its SNOMED CT code when the formulary has one and its name
- * in words always. Nothing is coded from a guess.
+ * in words always. Nothing is coded from a guess. `pdf` is the same
+ * prescription as a page, base64, and travels beside the orders.
  */
 export function buildPrescriptionBundle(
   context: RecordContext,
   lines: PrescriptionLine[],
+  pdf?: string | null,
 ): FhirDocumentBundle {
   if (lines.length === 0) throw new Error('A prescription needs at least one signed medicine.');
   const parties = recordParties(context);
-  const authoredAt = lines.reduce(
-    (latest, line) => (line.signedAt > latest ? line.signedAt : latest),
-    lines[0]!.signedAt,
-  );
+  const authoredAt = prescribedAt(lines);
+  const page = pdf ? [pdfBinary(context, 'Prescription', pdf)] : [];
   const requests = lines.map((line) => medicationRequestResource(context, line, parties));
   const composition = compositionResource({
     hiType: 'Prescription',
@@ -126,7 +134,9 @@ export function buildPrescriptionBundle(
     title: PRESCRIPTION.display,
     date: authoredAt,
     lines: lines.map((line) => `${line.medicine.text}: ${line.dosageText}`),
-    sections: [{ title: PRESCRIPTION.display, code: PRESCRIPTION, entries: requests }],
+    sections: [
+      { title: PRESCRIPTION.display, code: PRESCRIPTION, entries: [...requests, ...page] },
+    ],
     ...parties,
   });
   return documentBundle({
@@ -134,6 +144,6 @@ export function buildPrescriptionBundle(
     context,
     timestamp: authoredAt,
     composition,
-    resources: [...Object.values(parties), ...requests],
+    resources: [...Object.values(parties), ...requests, ...page],
   });
 }

@@ -9,20 +9,27 @@ import {
   type HiType,
   type RecordContext,
 } from './document.js';
-import { buildDiagnosticReportBundle, type LabResultLine } from './diagnostic-report.js';
+import {
+  buildDiagnosticReportBundle,
+  reportIssuedAt,
+  type LabResultLine,
+} from './diagnostic-report.js';
 import { buildImmunizationBundle, type ImmunizationLine } from './immunization.js';
 import {
   buildOpConsultationBundle,
   hasConsultationContent,
   type ConsultationContent,
 } from './op-consultation.js';
-import { buildPrescriptionBundle, type PrescriptionLine } from './prescription.js';
+import { buildPrescriptionBundle, prescribedAt, type PrescriptionLine } from './prescription.js';
+import { consultationPdf, immunizationPdf, labReportPdf, prescriptionPdf } from './record-pdf.js';
 
 export interface StoredRecord {
   hiType: HiType;
   bundleId: string;
   sha256: string;
   sizeBytes: number;
+  /** True when the record carries itself as a PDF as well. False when its text could not be set as one. */
+  pdf: boolean;
   /** False when the record was already stored and has not changed. */
   changed: boolean;
 }
@@ -40,7 +47,8 @@ export class RecordRefusedError extends Error {
 
 /**
  * Turns what happened at a visit into the records ABDM shares, one FHIR
- * document Bundle per HI type, and keeps each against its visit. A care
+ * document Bundle per HI type, and keeps each against its visit. Each Bundle
+ * holds the record twice: structured, and as a PDF made from the same rows. A care
  * context is a visit, so a Bundle with no visit cannot be shared, and a visit
  * with no Bundle is a promise the next discovery cannot keep.
  *
@@ -98,31 +106,44 @@ export class HealthRecordService {
       patientProfileId: encounter.patient.id,
     };
     const stored: StoredRecord[] = [];
-    const keep = async (hiType: HiType, bundle: FhirDocumentBundle) => {
-      stored.push(
-        await this.store(key.organizationId, key.encounterId, key.patientProfileId, hiType, bundle),
-      );
+    const keep = async (hiType: HiType, pdf: string | null, bundle: FhirDocumentBundle) => {
+      stored.push({
+        ...(await this.store(
+          key.organizationId,
+          key.encounterId,
+          key.patientProfileId,
+          hiType,
+          bundle,
+        )),
+        pdf: pdf !== null,
+      });
     };
 
     const lines = await this.prescriptionLines(organizationId, encounterId);
-    if (lines.length > 0) await keep('Prescription', buildPrescriptionBundle(context, lines));
+    if (lines.length > 0) {
+      const pdf = await prescriptionPdf(context, lines, prescribedAt(lines));
+      await keep('Prescription', pdf, buildPrescriptionBundle(context, lines, pdf));
+    }
 
     // An admission is not an outpatient consultation; its record is the discharge summary.
     if (encounter.type !== 'INPATIENT') {
       const consultation = await this.consultation(organizationId, encounter, at, lines);
       if (hasConsultationContent(consultation)) {
-        await keep('OPConsultation', buildOpConsultationBundle(context, consultation));
+        const pdf = await consultationPdf(context, consultation);
+        await keep('OPConsultation', pdf, buildOpConsultationBundle(context, consultation, pdf));
       }
     }
 
     const results = await this.labResultLines(organizationId, encounterId);
     if (results.length > 0) {
-      await keep('DiagnosticReport', buildDiagnosticReportBundle(context, results));
+      const pdf = await labReportPdf(context, results, reportIssuedAt(results));
+      await keep('DiagnosticReport', pdf, buildDiagnosticReportBundle(context, results, pdf));
     }
 
     const vaccines = await this.immunizationLines(organizationId, encounterId);
     if (vaccines.length > 0) {
-      await keep('ImmunizationRecord', buildImmunizationBundle(context, vaccines, at));
+      const pdf = await immunizationPdf(context, vaccines, at);
+      await keep('ImmunizationRecord', pdf, buildImmunizationBundle(context, vaccines, at, pdf));
     }
 
     // No HealthDocumentRecord yet: a document here is a row with no file behind
@@ -326,7 +347,7 @@ export class HealthRecordService {
     patientProfileId: string,
     hiType: HiType,
     bundle: FhirDocumentBundle,
-  ): Promise<StoredRecord> {
+  ): Promise<Omit<StoredRecord, 'pdf'>> {
     const problems = checkDocumentBundle(bundle);
     if (problems.length > 0) throw new RecordRefusedError(hiType, problems);
     const text = JSON.stringify(bundle);

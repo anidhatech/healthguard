@@ -115,6 +115,62 @@ export const sectionEntry = (resource: FhirResource) => ({
   type: resource.resourceType,
 });
 
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const pdfId = (context: RecordContext, hiType: HiType) =>
+  uuidFrom('record-pdf', context.encounter.id, hiType);
+
+/**
+ * The record as a PDF, the way NRCeS's prescription example carries one: the
+ * file itself as a Binary. A Binary has no readable text of its own.
+ */
+export function pdfBinary(context: RecordContext, hiType: HiType, data: string): FhirResource {
+  if (!BASE64.test(data)) throw new Error('The PDF of the record has no content.');
+  return {
+    resourceType: 'Binary',
+    id: pdfId(context, hiType),
+    meta: { profile: [NRCES('Binary')] },
+    contentType: 'application/pdf',
+    data,
+  };
+}
+
+/**
+ * The record as a PDF, the way NRCeS's other examples carry one: a
+ * DocumentReference with the file attached whole.
+ */
+export function pdfDocumentReference(input: {
+  context: RecordContext;
+  hiType: HiType;
+  patient: FhirResource;
+  type: { system: string; code: string; display: string };
+  title: string;
+  date: Date;
+  data: string;
+}): FhirResource {
+  if (!BASE64.test(input.data)) throw new Error('The PDF of the record has no content.');
+  return {
+    resourceType: 'DocumentReference',
+    id: pdfId(input.context, input.hiType),
+    meta: { profile: [NRCES('DocumentReference')] },
+    text: narrative(`${input.title} for ${input.context.patient.displayName}, as a PDF`),
+    status: 'current',
+    docStatus: 'final',
+    type: { coding: [input.type], text: input.type.display },
+    subject: refTo(input.patient, input.context.patient.displayName),
+    content: [
+      {
+        attachment: {
+          contentType: 'application/pdf',
+          language: 'en-IN',
+          data: input.data,
+          title: input.title,
+          creation: input.date.toISOString(),
+        },
+      },
+    ],
+  };
+}
+
 export interface CompositionSection {
   title: string;
   code?: { system: string; code: string; display: string };

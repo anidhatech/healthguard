@@ -114,16 +114,26 @@ describe('opening a visit', () => {
     expect(response.body.data.encounter).toMatchObject({ id: encounterId, status: 'COMPLETED' });
     expect(response.body.data.encounter.endedAt).not.toBeNull();
     expect(response.body.data.records).toEqual([
-      expect.objectContaining({ hiType: 'OPConsultation' }),
+      expect.objectContaining({ hiType: 'OPConsultation', pdf: true }),
     ]);
     const [row] = await allBundles(encounterId);
     const note = row?.bundle as unknown as FhirDocumentBundle;
     expect(checkDocumentBundle(note)).toEqual([]);
+    // The same note as a page a person can read, stored inside the record.
+    const page = note.entry.find((entry) => entry.resource.resourceType === 'DocumentReference')
+      ?.resource as unknown as { content: { attachment: { contentType: string; data: string } }[] };
+    expect(page.content[0]?.attachment.contentType).toBe('application/pdf');
+    expect(
+      Buffer.from(page.content[0]?.attachment.data ?? '', 'base64').toString('latin1'),
+    ).toMatch(/^%PDF-/);
     const composition = note.entry[0]?.resource as unknown as {
       date: string;
       section: { title: string }[];
     };
-    expect(composition.section.map((section) => section.title)).toEqual(['Chief complaints']);
+    expect(composition.section.map((section) => section.title)).toEqual([
+      'Chief complaints',
+      'Document reference',
+    ]);
     expect(composition.date).toBe(response.body.data.encounter.endedAt);
   });
 
@@ -194,7 +204,9 @@ describe('the prescription record of a visit', () => {
       system: 'http://snomed.info/sct',
       code: '440545006',
     });
-    expect(composition.section[0]?.entry).toHaveLength(2);
+    // Two medicines and the prescription as a PDF.
+    expect(composition.section[0]?.entry).toHaveLength(3);
+    expect(resource('Binary')[0]).toMatchObject({ contentType: 'application/pdf' });
     expect(composition.date).toBe('2026-12-01T05:12:00.000Z');
     expect(resource('Patient')).toHaveLength(1);
     expect(resource('Practitioner')[0]?.id).toBe(CLINICIAN.meera);

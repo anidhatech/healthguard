@@ -5,6 +5,7 @@ import {
   compositionResource,
   documentBundle,
   narrative,
+  pdfDocumentReference,
   recordParties,
   refTo,
   uuidFrom,
@@ -30,6 +31,8 @@ export interface LabResultLine {
   performingLab: string | null;
 }
 
+/** The one document type code NRCeS's own examples show on an attached report. */
+const LAB_DOCUMENT = { system: SNOMED, code: '4241000179101', display: 'Laboratory report' };
 const REPORT = { system: SNOMED, code: '721981007', display: 'Diagnostic studies report' };
 const INTERPRETATION: Record<NonNullable<LabResultLine['interpretation']>, [string, string]> = {
   LOW: ['L', 'Low'],
@@ -39,6 +42,9 @@ const INTERPRETATION: Record<NonNullable<LabResultLine['interpretation']>, [stri
   CRITICAL_HIGH: ['HH', 'Critical high'],
 };
 const latest = (dates: Date[]) => dates.reduce((a, b) => (b > a ? b : a));
+/** When the report was issued: its last result. */
+export const reportIssuedAt = (lines: LabResultLine[]) =>
+  latest(lines.map((line) => line.issuedAt ?? line.effectiveAt));
 const shown = (line: LabResultLine) =>
   line.valueNumeric !== null ? `${line.valueNumeric} ${line.unit}`.trim() : (line.valueText ?? '');
 
@@ -52,12 +58,13 @@ const shown = (line: LabResultLine) =>
 export function buildDiagnosticReportBundle(
   context: RecordContext,
   lines: LabResultLine[],
+  pdf?: string | null,
 ): FhirDocumentBundle {
   if (lines.length === 0) throw new Error('A diagnostic report needs at least one result.');
   const parties = recordParties(context);
   const { patient, practitioner, organization, encounter } = parties;
   const subject = refTo(patient, context.patient.displayName);
-  const issued = latest(lines.map((line) => line.issuedAt ?? line.effectiveAt));
+  const issued = reportIssuedAt(lines);
   // The laboratory in words when the results name one, otherwise this clinic.
   const performerOf = (line: LabResultLine) =>
     line.performingLab
@@ -170,6 +177,21 @@ export function buildDiagnosticReportBundle(
     result: observations.map((observation) => refTo(observation)),
   };
 
+  // The profile takes at most two entries: the report and one file.
+  const page = pdf
+    ? [
+        pdfDocumentReference({
+          context,
+          hiType: 'DiagnosticReport',
+          patient,
+          type: LAB_DOCUMENT,
+          title: 'Laboratory report',
+          date: issued,
+          data: pdf,
+        }),
+      ]
+    : [];
+
   const composition = compositionResource({
     hiType: 'DiagnosticReport',
     profile: 'DiagnosticReportRecord',
@@ -178,7 +200,7 @@ export function buildDiagnosticReportBundle(
     title: 'Laboratory report',
     date: issued,
     lines: lines.map((line) => `${line.test.name}: ${shown(line)}`),
-    sections: [{ title: 'Laboratory report', code: REPORT, entries: [report] }],
+    sections: [{ title: 'Laboratory report', code: REPORT, entries: [report, ...page] }],
     ...parties,
   });
 
@@ -187,6 +209,6 @@ export function buildDiagnosticReportBundle(
     context,
     timestamp: issued,
     composition,
-    resources: [...Object.values(parties), report, ...observations],
+    resources: [...Object.values(parties), report, ...observations, ...page],
   });
 }

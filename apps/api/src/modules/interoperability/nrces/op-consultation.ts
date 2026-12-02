@@ -6,6 +6,7 @@ import {
   dateOnly,
   documentBundle,
   narrative,
+  pdfDocumentReference,
   recordParties,
   refTo,
   uuidFrom,
@@ -78,6 +79,7 @@ const SECTION = {
   medicalHistory: { system: SNOMED, code: '371529009', display: 'History and physical report' },
   medications: { system: SNOMED, code: '721912009', display: 'Medication summary document' },
   procedure: { system: SNOMED, code: '371525003', display: 'Clinical procedure report' },
+  documentReference: CONSULTATION,
 } as const;
 
 const CONDITION_CLINICAL = 'http://terminology.hl7.org/CodeSystem/condition-clinical';
@@ -114,6 +116,7 @@ export function hasConsultationContent(content: ConsultationContent): boolean {
 export function buildOpConsultationBundle(
   context: RecordContext,
   content: ConsultationContent,
+  pdf?: string | null,
 ): FhirDocumentBundle {
   if (!hasConsultationContent(content)) {
     throw new Error('A consultation note needs something recorded at the visit.');
@@ -203,12 +206,27 @@ export function buildOpConsultationBundle(
     medicationRequestResource(context, line, parties),
   );
 
+  const page = pdf
+    ? [
+        pdfDocumentReference({
+          context,
+          hiType: 'OPConsultation',
+          patient,
+          type: CONSULTATION,
+          title: 'Consultation report',
+          date: content.at,
+          data: pdf,
+        }),
+      ]
+    : [];
+
   const sections: CompositionSection[] = [
     { title: 'Chief complaints', code: SECTION.chiefComplaints, entries: complaints },
     { title: 'Allergies', code: SECTION.allergies, entries: allergies },
     { title: 'Medical history', code: SECTION.medicalHistory, entries: conditions },
     { title: 'Medications', code: SECTION.medications, entries: medicines },
     { title: 'Procedure', code: SECTION.procedure, entries: procedures },
+    { title: 'Document reference', code: SECTION.documentReference, entries: page },
   ].filter((section) => section.entries.length > 0);
 
   const composition = compositionResource({
@@ -240,6 +258,7 @@ export function buildOpConsultationBundle(
       ...conditions,
       ...medicines,
       ...procedures,
+      ...page,
     ],
   });
 }

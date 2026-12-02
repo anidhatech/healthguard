@@ -15,6 +15,13 @@ import {
   type ConsultationContent,
 } from './op-consultation.js';
 import { buildPrescriptionBundle, type PrescriptionLine } from './prescription.js';
+import {
+  consultationPdf,
+  immunizationPdf,
+  labReportPdf,
+  pdfCanWrite,
+  prescriptionPdf,
+} from './record-pdf.js';
 
 // Every identity here is made up.
 const context: RecordContext = {
@@ -439,5 +446,108 @@ describe('a health document record', () => {
       /no content/,
     );
     expect(() => buildHealthDocumentBundle(context, [], at)).toThrow(/at least one/);
+  });
+});
+
+describe('a record as a PDF', () => {
+  // A context whose every word the PDF's font can write.
+  const plain = { ...context, patient: { ...context.patient, displayName: 'Made Up Person' } };
+  const bytes = (pdf: string | null) => Buffer.from(pdf ?? '', 'base64');
+
+  it('is a PDF, and the same file every time it is made from the same record', async () => {
+    const first = await prescriptionPdf(plain, [line()], line().signedAt);
+    expect(bytes(first).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(bytes(first).subarray(-6).toString('latin1')).toContain('%%EOF');
+    expect(await prescriptionPdf(plain, [line()], line().signedAt)).toBe(first);
+    expect(
+      await prescriptionPdf(plain, [line({ dosageText: 'Take 2' })], line().signedAt),
+    ).not.toBe(first);
+  });
+
+  it('is not made when a word of the record cannot be written in its font', async () => {
+    const telugu = { ...plain, patient: { ...plain.patient, displayName: 'తెలుగు పేరు' } };
+    expect(await prescriptionPdf(telugu, [line()], at)).toBeNull();
+    expect(await consultationPdf(plain, consultation({ reasonForVisit: 'थकान' }))).toBeNull();
+    expect(await labReportPdf(plain, [result({ performingLab: 'ல' })], at)).toBeNull();
+    expect(await immunizationPdf(plain, [vaccine({ vaccineName: 'ワクチン' })], at)).toBeNull();
+    // A sign whose meaning survives being spelled out does not stop the page.
+    expect(pdfCanWrite('HbA1c ≥ 7 %, 5 µg, 37 °C, “quoted” – dash')).toBe(true);
+    expect(pdfCanWrite('₹ 500')).toBe(false);
+    expect(
+      await consultationPdf(plain, consultation({ reasonForVisit: 'HbA1c ≥ 7' })),
+    ).not.toBeNull();
+  });
+
+  it('travels in the prescription as a Binary beside the orders', async () => {
+    const pdf = await prescriptionPdf(plain, [line()], line().signedAt);
+    const bundle = buildPrescriptionBundle(plain, [line()], pdf);
+    expect(checkDocumentBundle(bundle)).toEqual([]);
+    expect(composition(bundle).section).toHaveLength(1);
+    expect(composition(bundle).section[0]?.entry.map((e) => e.type)).toEqual([
+      'MedicationRequest',
+      'Binary',
+    ]);
+    const [binary] = all(bundle, 'Binary');
+    expect(binary).toMatchObject({ contentType: 'application/pdf', data: pdf });
+    // A Binary is not a resource with readable text of its own.
+    expect(binary?.text).toBeUndefined();
+    expect(binary?.id).toBe(uuidFrom('record-pdf', context.encounter.id, 'Prescription'));
+  });
+
+  it('travels in the other records as an attached document', async () => {
+    const note = buildOpConsultationBundle(
+      plain,
+      consultation(),
+      await consultationPdf(plain, consultation()),
+    );
+    const report = buildDiagnosticReportBundle(
+      plain,
+      [result()],
+      await labReportPdf(plain, [result()], at),
+    );
+    const vaccines = buildImmunizationBundle(
+      plain,
+      [vaccine()],
+      at,
+      await immunizationPdf(plain, [vaccine()], at),
+    );
+    for (const bundle of [note, report, vaccines]) {
+      expect(checkDocumentBundle(bundle)).toEqual([]);
+      const [reference] = all(bundle, 'DocumentReference') as unknown as {
+        status: string;
+        type: { coding: { code: string }[] };
+        subject: { reference: string };
+        content: { attachment: { contentType: string; data: string } }[];
+      }[];
+      expect(reference?.status).toBe('current');
+      expect(reference?.subject.reference).toBe(`urn:uuid:${context.patient.id}`);
+      expect(reference?.content[0]?.attachment.contentType).toBe('application/pdf');
+      expect(
+        Buffer.from(reference?.content[0]?.attachment.data ?? '', 'base64')
+          .subarray(0, 5)
+          .toString('latin1'),
+      ).toBe('%PDF-');
+    }
+    // The note keeps it in the section the NRCeS example gives it; the report
+    // and the vaccines keep it in their one section, the report within its two entries.
+    expect(composition(note).section.at(-1)).toMatchObject({
+      title: 'Document reference',
+      code: { coding: [expect.objectContaining({ code: '371530004' })] },
+    });
+    expect(composition(report).section[0]?.entry.map((e) => e.type)).toEqual([
+      'DiagnosticReport',
+      'DocumentReference',
+    ]);
+    expect(composition(vaccines).section[0]?.entry.map((e) => e.type)).toEqual([
+      'Immunization',
+      'DocumentReference',
+    ]);
+  });
+
+  it('is left out, and the record stays whole, when there is no PDF', () => {
+    const bundle = buildPrescriptionBundle(context, [line()], null);
+    expect(all(bundle, 'Binary')).toEqual([]);
+    expect(bundle).toEqual(buildPrescriptionBundle(context, [line()]));
+    expect(() => buildPrescriptionBundle(context, [line()], 'not base64 !')).toThrow(/no content/);
   });
 });

@@ -195,7 +195,12 @@ export class EncountersController {
     const records = await this.records.storeForEncounter(patient.organizationId, row.id);
     return {
       encounter: view(row),
-      records: records.map(({ hiType, sha256, sizeBytes }) => ({ hiType, sha256, sizeBytes })),
+      records: records.map(({ hiType, sha256, sizeBytes, pdf }) => ({
+        hiType,
+        sha256,
+        sizeBytes,
+        pdf,
+      })),
     };
   }
 }

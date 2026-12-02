@@ -5,6 +5,7 @@ import {
   dateOnly,
   documentBundle,
   narrative,
+  pdfDocumentReference,
   recordParties,
   refTo,
   type FhirDocumentBundle,
@@ -36,6 +37,7 @@ export function buildImmunizationBundle(
   context: RecordContext,
   lines: ImmunizationLine[],
   at: Date,
+  pdf?: string | null,
 ): FhirDocumentBundle {
   if (lines.length === 0) throw new Error('An immunization record needs at least one vaccine.');
   const parties = recordParties(context);
@@ -57,6 +59,19 @@ export function buildImmunizationBundle(
     ...(line.performerText ? { performer: [{ actor: { display: line.performerText } }] } : {}),
     ...(line.doseNumber ? { protocolApplied: [{ doseNumberPositiveInt: line.doseNumber }] } : {}),
   }));
+  const page = pdf
+    ? [
+        pdfDocumentReference({
+          context,
+          hiType: 'ImmunizationRecord',
+          patient: parties.patient,
+          type: IMMUNIZATION,
+          title: IMMUNIZATION.display,
+          date: at,
+          data: pdf,
+        }),
+      ]
+    : [];
   const composition = compositionResource({
     hiType: 'ImmunizationRecord',
     profile: 'ImmunizationRecord',
@@ -65,7 +80,9 @@ export function buildImmunizationBundle(
     title: IMMUNIZATION.display,
     date: at,
     lines: lines.map((line) => `${line.vaccineName}, ${dateOnly(line.occurredOn)}`),
-    sections: [{ title: IMMUNIZATION.display, code: IMMUNIZATION, entries: immunizations }],
+    sections: [
+      { title: IMMUNIZATION.display, code: IMMUNIZATION, entries: [...immunizations, ...page] },
+    ],
     ...parties,
   });
   return documentBundle({
@@ -73,6 +90,6 @@ export function buildImmunizationBundle(
     context,
     timestamp: at,
     composition,
-    resources: [...Object.values(parties), ...immunizations],
+    resources: [...Object.values(parties), ...immunizations, ...page],
   });
 }
