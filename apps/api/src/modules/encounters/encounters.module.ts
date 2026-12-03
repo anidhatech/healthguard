@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Module, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Logger, Module, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   EncounterParamsSchema,
@@ -9,6 +9,7 @@ import {
   type EncounterView,
   type OpenEncounterRequest,
   type PatientIdParams,
+  type VisitLinkView,
 } from '@healthguard/shared';
 import {
   CurrentActor,
@@ -22,11 +23,25 @@ import { Problems } from '../../common/problem.js';
 import { zod } from '../../common/zod.pipe.js';
 import type { ClinicianProfile, Encounter } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
+import { HipCareContextService } from '../abdm/hip-care-context.service.js';
+import { HipModule } from '../abdm/hip.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PatientAccessService } from '../consent/patient-access.service.js';
 import { HealthRecordService } from '../interoperability/nrces/health-record.service.js';
 
-function view(row: Encounter & { clinician: ClinicianProfile }): EncounterView {
+/** A visit nothing is stored for yet: there is nothing for ABDM to be told. */
+const NOT_STORED: VisitLinkView = {
+  state: 'NO_RECORDS',
+  via: null,
+  linkedAt: null,
+  reason: null,
+  recordTypes: [],
+};
+
+function view(
+  row: Encounter & { clinician: ClinicianProfile },
+  link: VisitLinkView = NOT_STORED,
+): EncounterView {
   // Clinical notes are deliberately not returned in this phase.
   return {
     id: row.id,
@@ -38,17 +53,21 @@ function view(row: Encounter & { clinician: ClinicianProfile }): EncounterView {
     startedAt: isoOrNull(row.startedAt),
     endedAt: isoOrNull(row.endedAt),
     clinician: { id: row.clinician.id, displayName: row.clinician.displayName },
+    link,
   };
 }
 
 @ApiTags('encounters')
 @Controller({ version: '1' })
 export class EncountersController {
+  private readonly logger = new Logger(EncountersController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly patientAccess: PatientAccessService,
     private readonly audit: AuditService,
     private readonly records: HealthRecordService,
+    private readonly careContexts: HipCareContextService,
   ) {}
 
   @Get('patients/:patientId/encounters')
@@ -70,7 +89,13 @@ export class EncountersController {
       include: { clinician: true },
       orderBy: { startedAt: 'desc' },
     });
-    return rows.map(view);
+    // Read from what is stored: listing visits sends nothing to ABDM.
+    const links = await this.careContexts.standings(
+      patient.organizationId,
+      patient,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => view(row, links.get(row.id)));
   }
 
   @Post('patients/:patientId/encounters')
@@ -193,8 +218,22 @@ export class EncountersController {
     }
     // Ending a visit again is harmless: the records are rebuilt and stored only if they changed.
     const records = await this.records.storeForEncounter(patient.organizationId, row.id);
+    // The visit is linked to the patient's ABHA address with no click. The
+    // doctor is not kept waiting for ABDM: where the link stands is read later.
+    await this.careContexts.track(patient.organizationId, row.id);
+    void this.careContexts
+      .linkVisit(patient.organizationId, row.id, {
+        recordsChanged: records.some((record) => record.changed),
+      })
+      .catch((error: unknown) =>
+        this.logger.error(
+          { encounterId: row.id, err: error instanceof Error ? error.message : 'unknown' },
+          'The visit was not linked',
+        ),
+      );
+    const links = await this.careContexts.standings(patient.organizationId, patient, [row.id]);
     return {
-      encounter: view(row),
+      encounter: view(row, links.get(row.id)),
       records: records.map(({ hiType, sha256, sizeBytes, pdf }) => ({
         hiType,
         sha256,
@@ -206,6 +245,7 @@ export class EncountersController {
 }
 
 @Module({
+  imports: [HipModule],
   controllers: [EncountersController],
   providers: [HealthRecordService],
   exports: [HealthRecordService],

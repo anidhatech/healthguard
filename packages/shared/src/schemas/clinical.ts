@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DATA_CATEGORIES } from '../enums.js';
+import { VisitLinkViewSchema } from './abdm-hip.js';
 import {
   IsoDateSchema,
   IsoDateTimeSchema,
@@ -75,6 +76,8 @@ export const EncounterViewSchema = z.object({
   startedAt: IsoDateTimeSchema.nullable(),
   endedAt: IsoDateTimeSchema.nullable(),
   clinician: PersonRefSchema,
+  /** Where the visit stands with ABDM. */
+  link: VisitLinkViewSchema,
 });
 export type EncounterView = z.infer<typeof EncounterViewSchema>;
 

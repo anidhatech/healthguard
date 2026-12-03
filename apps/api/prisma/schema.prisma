@@ -747,6 +747,7 @@ model PatientProfile {
   aiRecommendations AIRecommendation[]
   queueEntries      QueueEntry[]
   abdmLinkTokens    AbdmLinkToken[]
+  abdmLinkRequests  AbdmLinkRequest[]
   careContextLinks  CareContextLink[]
   abdmConsents      AbdmConsentArtefact[]
   recordBundles     HealthRecordBundle[]
@@ -875,6 +876,8 @@ model AbdmExchange {
   replyPath        String?
   replyRequestId   String?
   replyStatus      Int?
+  /// Inbound: the body of that reply, so what this clinic said stays readable.
+  replyBody        Json?
   createdAt        DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
   acceptedAt       DateTime?             @db.Timestamptz(3)
@@ -968,6 +971,44 @@ model HealthRecordBundle {
   @@unique([organizationId, id])
   @@unique([organizationId, encounterId, hiType])
   @@index([organizationId, patientProfileId])
+}
+
+enum AbdmLinkRequestState {
+  /// A code was issued and the patient has not entered it yet.
+  PENDING
+  CONFIRMED
+  /// Too many wrong codes, or the confirmation could not be delivered to ABDM.
+  FAILED
+}
+
+/// One request from a patient's app to link visits they found here. Its id is
+/// the link reference number ABDM carries back with the patient's code.
+model AbdmLinkRequest {
+  id               String               @id @default(uuid(7)) @db.Uuid
+  organizationId   String               @db.Uuid
+  patientProfileId String               @db.Uuid
+  /// The discovery this request follows.
+  transactionId    String
+  abhaAddress      String
+  /// The visits the patient asked to link.
+  encounterIds     String[]             @db.Uuid
+  /// A keyed hash of the code. The code itself is not kept, except as below.
+  otpHash          String
+  /// The code, only where `ABDM_LINK_OTP_DELIVERY=desk`: a test stand-in for
+  /// an SMS, read out by the desk. Cleared when the request ends.
+  otpForDesk       String?
+  expiresAt        DateTime             @db.Timestamptz(3)
+  attempts         Int                  @default(0)
+  state            AbdmLinkRequestState @default(PENDING)
+  confirmedAt      DateTime?            @db.Timestamptz(3)
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
+
+  patient PatientProfile @relation(fields: [organizationId, patientProfileId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, patientProfileId, createdAt(sort: Desc)])
+  @@index([organizationId, state, expiresAt])
 }
 
 enum AbdmConsentStatus {

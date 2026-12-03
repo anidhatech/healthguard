@@ -5,6 +5,7 @@ import { APP_CONFIG, type AppConfig } from '../../config/env.js';
 import type { AbdmExchange, Sex } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { AbdmExchangeService } from './abdm-exchange.service.js';
+import { abhaNumberAsSent } from './care-context.js';
 import { HipCallbackService } from './hip-callback.controller.js';
 
 /**
@@ -95,6 +96,8 @@ export function linkTokenTimes(token: string, now: Date): { issuedAt: Date; expi
   }
 }
 
+export type TokenKeptListener = (organizationId: string, patientProfileId: string) => Promise<void>;
+
 const GENDER: Record<Sex, string> = { MALE: 'M', FEMALE: 'F', OTHER: 'O', UNKNOWN: 'U' };
 
 interface PatientForToken {
@@ -111,9 +114,9 @@ interface PatientForToken {
  * the record holds it: ABDM decides whether it matches, not this system.
  */
 export function linkTokenRequest(patient: PatientForToken, abhaAddress: string) {
-  const digits = patient.abhaNumber?.replace(/\D/g, '') ?? '';
+  const abhaNumber = abhaNumberAsSent(patient.abhaNumber);
   return {
-    ...(digits.length === 14 ? { abhaNumber: Number(digits) } : {}),
+    ...(abhaNumber === null ? {} : { abhaNumber }),
     abhaAddress,
     name: [patient.givenName, patient.familyName]
       .filter(Boolean)
@@ -151,6 +154,7 @@ const failed = (row: AbdmExchange) =>
 @Injectable()
 export class HipLinkTokenService implements OnModuleInit {
   private readonly logger = new Logger(HipLinkTokenService.name);
+  private readonly listeners: TokenKeptListener[] = [];
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -164,6 +168,15 @@ export class HipLinkTokenService implements OnModuleInit {
     this.callbacks.register(LINK_TOKEN_KIND, (exchange, body) => this.keep(exchange, body), {
       beforeAcknowledging: true,
     });
+  }
+
+  /**
+   * Whoever was waiting for a patient's token says so here. A listener is told
+   * after the token is kept and is not waited for: the callback that brought
+   * the token is acknowledged first.
+   */
+  onKept(listener: TokenKeptListener): void {
+    this.listeners.push(listener);
   }
 
   private key(): Buffer {
@@ -340,6 +353,14 @@ export class HipLinkTokenService implements OnModuleInit {
             ...data,
           },
         });
+      }
+      for (const listener of this.listeners) {
+        void listener(exchange.organizationId, patientProfileId).catch((error: unknown) =>
+          this.logger.error(
+            { exchangeId: exchange.id, err: error instanceof Error ? error.message : 'unknown' },
+            'Work waiting for the link token failed',
+          ),
+        );
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unknown';

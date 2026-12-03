@@ -80,6 +80,10 @@ export const EnvSchema = z
     // Base64 of 32 random bytes. Link tokens are encrypted with it before they
     // are stored; without it no link token is asked for.
     ABDM_LINK_TOKEN_KEY: z.string().optional(),
+    // How the code for patient-started linking reaches the patient. `none`:
+    // it cannot, so such a request is refused. `desk`: a test stand-in for an
+    // SMS, where the desk reads the code out. Never in a production build.
+    ABDM_LINK_OTP_DELIVERY: z.enum(['none', 'desk']).default('none'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.DEMO_MODE && !env.ALLOW_DEMO_IN_PRODUCTION) {
@@ -98,6 +102,13 @@ export const EnvSchema = z
         code: 'custom',
         path: ['ANTHROPIC_API_KEY'],
         message: 'AI_PROVIDER=anthropic needs ANTHROPIC_API_KEY (or AI_FALLBACK_TO_DEMO=true)',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.ABDM_LINK_OTP_DELIVERY === 'desk') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ABDM_LINK_OTP_DELIVERY'],
+        message: 'ABDM_LINK_OTP_DELIVERY=desk is a test stand-in and cannot run in production',
       });
     }
     if (env.ABDM_LINK_TOKEN_KEY && Buffer.from(env.ABDM_LINK_TOKEN_KEY, 'base64').length !== 32) {

@@ -38,6 +38,18 @@ export interface OutboundCall {
   facilityHeader?: boolean;
   patientProfileId?: string | null;
   encounterId?: string | null;
+  /**
+   * For the few calls no callback answers: the response is the whole outcome,
+   * so an accepted call is recorded as answered and is never left waiting.
+   */
+  noCallback?: boolean;
+  /**
+   * For a call that goes to another participant's own address and not through
+   * the gateway: `path` is that whole address, and `body` is sent while
+   * `recorded` is what the row keeps of it, because the body is a patient's
+   * records.
+   */
+  peer?: { recorded: unknown };
 }
 
 export interface InboundDelivery {
@@ -120,24 +132,35 @@ export class AbdmExchangeService {
         state: 'SENT',
         patientProfileId: call.patientProfileId ?? null,
         encounterId: call.encounterId ?? null,
-        requestBody: asJson(call.body),
+        requestBody: asJson(call.peer ? call.peer.recorded : call.body),
       },
     });
 
     try {
       const response = await gateway.http.request({
-        host: 'gateway',
+        host: call.peer ? 'peer' : 'gateway',
         method: 'POST',
         path: call.path,
         body: call.body,
         requestId,
         accessToken: await gateway.session.accessToken(),
         headers: {
-          ...(call.facilityHeader === false ? {} : { 'X-HIP-ID': facilityId }),
+          ...(call.facilityHeader === false || call.peer ? {} : { 'X-HIP-ID': facilityId }),
           ...call.headers,
         },
       });
       const acceptedAt = new Date();
+      if (call.noCallback || call.peer) {
+        return await db.abdmExchange.update({
+          where: { id: row.id },
+          data: {
+            state: 'ANSWERED',
+            httpStatus: response.status,
+            acceptedAt,
+            answeredAt: acceptedAt,
+          },
+        });
+      }
       // Only a call still in the air becomes "accepted": if the callback has
       // already arrived, the exchange stays answered.
       await db.abdmExchange.updateMany({
@@ -241,7 +264,15 @@ export class AbdmExchangeService {
    */
   async reply(
     exchange: AbdmExchange,
-    reply: { path: string; body: Record<string, unknown>; facilityHeader?: boolean },
+    reply: {
+      path: string;
+      body: Record<string, unknown>;
+      /**
+       * The header this clinic's facility id travels in. Each reply's
+       * specification names its own: most take none, one takes `X-HIU-ID`.
+       */
+      facilityHeader?: false | 'X-HIP-ID' | 'X-HIU-ID';
+    },
   ): Promise<AbdmExchange> {
     const organization = await this.prisma.db.organization.findFirst({
       where: { id: exchange.organizationId, deletedAt: null },
@@ -258,16 +289,18 @@ export class AbdmExchangeService {
 
     const db = this.prisma.tenant(exchange.organizationId);
     const replyRequestId = randomUUID();
-    const sent = { replyPath: reply.path, replyRequestId };
+    const body = { ...reply.body, response: { requestId: exchange.requestId } };
+    const sent = { replyPath: reply.path, replyRequestId, replyBody: asJson(body) };
+    const facilityHeader = reply.facilityHeader ?? 'X-HIP-ID';
     try {
       const response = await gateway.http.request({
         host: 'gateway',
         method: 'POST',
         path: reply.path,
-        body: { ...reply.body, response: { requestId: exchange.requestId } },
+        body,
         requestId: replyRequestId,
         accessToken: await gateway.session.accessToken(),
-        headers: reply.facilityHeader === false ? {} : { 'X-HIP-ID': facilityId },
+        headers: facilityHeader === false ? {} : { [facilityHeader]: facilityId },
       });
       return await db.abdmExchange.update({
         where: { id: exchange.id },

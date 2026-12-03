@@ -29,6 +29,7 @@ export const TENANT_MODELS = new Set([
   'QueueEntry',
   'AbdmExchange',
   'AbdmLinkToken',
+  'AbdmLinkRequest',
   'CareContextLink',
   'AbdmConsentArtefact',
   'HealthRecordBundle',

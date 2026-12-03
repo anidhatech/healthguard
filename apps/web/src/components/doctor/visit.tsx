@@ -1,6 +1,12 @@
 'use client';
 
-import type { CompletedEncounter, EncounterView, OpenEncounterRequest } from '@healthguard/shared';
+import type {
+  CompletedEncounter,
+  EncounterView,
+  LinkCodeView,
+  OpenEncounterRequest,
+  VisitLinkView,
+} from '@healthguard/shared';
 import { DoorOpen, FileCheck2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -189,6 +195,59 @@ function StoredRecords({ result }: { result: CompletedEncounter }) {
   );
 }
 
+const LINK_TONE: Record<VisitLinkView['state'], 'ok' | 'warn' | 'danger' | 'neutral' | 'brand'> = {
+  NO_RECORDS: 'neutral',
+  NOT_READY: 'neutral',
+  NO_ABHA_ADDRESS: 'warn',
+  WAITING: 'brand',
+  LINKING: 'brand',
+  LINKED: 'ok',
+  FAILED: 'danger',
+};
+
+/** Where the visit stands with ABDM, as stored. Showing it sends nothing. */
+function LinkStanding({ link }: { link: VisitLinkView }) {
+  const t = useTranslations('visit');
+  // A visit with nothing stored has nothing to link: saying so on every row is noise.
+  if (link.state === 'NO_RECORDS') return null;
+  return (
+    <span className="flex flex-wrap items-center gap-1 text-xs text-muted">
+      <Badge tone={LINK_TONE[link.state]}>{t(`link.${link.state}`)}</Badge>
+      {link.state === 'LINKED' && link.via === 'USER_INITIATED' ? t('linkedByPatient') : null}
+      {link.state === 'FAILED' && link.reason ? link.reason : null}
+    </span>
+  );
+}
+
+/**
+ * A code the patient asked for from their health app, to be read out to them.
+ * It appears only where codes are not sent by SMS, and says so.
+ */
+function LinkCodes({ patientId }: { patientId: string }) {
+  const t = useTranslations('visit');
+  const locale = useLocale();
+  const codes = useApi<LinkCodeView[]>(`/patients/${patientId}/abdm/link-codes`, {
+    refetchEveryMs: 10_000,
+  });
+  if (!codes.data || codes.data.length === 0) return null;
+  return (
+    <>
+      {codes.data.map((code) => (
+        <Alert key={code.id} tone="warn" title={t('linkCode.title')}>
+          <p className="mt-1 font-mono text-2xl font-semibold tracking-widest">{code.code}</p>
+          <p className="mt-1">{t('linkCode.body')}</p>
+          <p className="mt-1 text-xs text-muted">
+            {t('linkCode.expires', { time: formatTime(code.expiresAt, locale) })}
+            {' · '}
+            {t('linkCode.attemptsLeft', { count: code.attemptsLeft })}
+          </p>
+          <p className="mt-1 text-xs font-medium">{t('linkCode.standIn')}</p>
+        </Alert>
+      ))}
+    </>
+  );
+}
+
 /**
  * The patient's visits, for a doctor: open one, end it, and see which health
  * records ending it stored. What is prescribed while a visit is open belongs
@@ -220,6 +279,7 @@ export function VisitPanel({ patientId }: { patientId: string }) {
                     onEnded={setEnded}
                   />
                 ))}
+                <LinkCodes patientId={patientId} />
                 {ended ? <StoredRecords result={ended} /> : null}
                 {past.length > 0 ? (
                   <div>
@@ -231,6 +291,7 @@ export function VisitPanel({ patientId }: { patientId: string }) {
                             {t(`status.${visit.status}`)}
                           </Badge>
                           <VisitLine visit={visit} />
+                          <LinkStanding link={visit.link} />
                         </li>
                       ))}
                     </ul>
