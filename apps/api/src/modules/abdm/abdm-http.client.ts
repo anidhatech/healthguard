@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 /** Which ABDM service a call goes to. Hosts come from configuration, never from a sample. */
-export type AbdmHost = 'gateway' | 'abha';
+/** `peer` is another participant's own address, such as a requester's data push URL. */
+export type AbdmHost = 'gateway' | 'abha' | 'peer';
 
 export interface AbdmHttpConfig {
   gatewayUrl: string;
@@ -21,6 +22,11 @@ export interface AbdmRequest {
   /** User token from an enrolment or a login, sent as `X-token: Bearer`. */
   userToken?: string;
   headers?: Record<string, string>;
+  /**
+   * The `REQUEST-ID` to send. Given when the caller has to record the call
+   * before it goes out, so that a callback which wins the race can be matched.
+   */
+  requestId?: string;
 }
 
 export interface AbdmResponse<T> {
@@ -151,9 +157,11 @@ export class AbdmHttpClient {
     request: AbdmRequest,
     accept: string,
   ): Promise<{ status: number; bytes: Buffer; contentType: string | null; requestId: string }> {
-    const requestId = randomUUID();
+    const requestId = request.requestId ?? randomUUID();
     const base = request.host === 'gateway' ? this.config.gatewayUrl : this.config.abhaUrl;
-    const url = `${base.replace(/\/+$/, '')}${request.path}`;
+    // A peer is called at the whole address it gave; nothing of ours is put in front of it.
+    const url =
+      request.host === 'peer' ? request.path : `${base.replace(/\/+$/, '')}${request.path}`;
     const headers: Record<string, string> = {
       'REQUEST-ID': requestId,
       // UTC, ISO 8601 with milliseconds and a trailing Z.

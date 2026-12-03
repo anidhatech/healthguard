@@ -28,6 +28,8 @@ const config = buildConfig({
   NODE_ENV: 'test',
   DATABASE_URL,
   DEMO_MODE: 'true',
+  // Whatever the local `.env` says, a test never builds the real ABDM adapter.
+  ABDM_ADAPTER: 'disabled',
   DEMO_AUTH_ENABLED: 'true',
   AI_PROVIDER: 'demo',
   ANTHROPIC_API_KEY: '',

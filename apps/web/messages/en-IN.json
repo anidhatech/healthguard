@@ -19,7 +19,8 @@
     "admin": "Organization",
     "signOut": "Sign out",
     "language": "Language",
-    "menu": "Menu"
+    "menu": "Menu",
+    "abdm": "ABDM exchanges"
   },
   "states": {
     "loading": "Loading…",
@@ -697,5 +698,92 @@
     "demoBody": "Counters hold real patients, so they are not available in a demo organization.",
     "notAllowedTitle": "Not available for your role",
     "notAllowedBody": "Counters are managed by front-desk and care-team staff."
+  },
+  "visit": {
+    "title": "Visits",
+    "noneOpen": "No visit is open.",
+    "new": "New visit",
+    "newTitle": "Open a visit",
+    "newIntro": "What you prescribe while the visit is open belongs to it. Ending the visit stores its health records.",
+    "type": "Kind of visit",
+    "types": {
+      "OUTPATIENT": "Outpatient",
+      "FOLLOW_UP": "Follow-up",
+      "TELECONSULT": "Teleconsultation",
+      "INPATIENT": "Admission"
+    },
+    "reason": "Reason for the visit",
+    "reasonHint": "Optional. In plain words; it becomes part of the visit's record.",
+    "start": "Open visit",
+    "status": {
+      "PLANNED": "Planned",
+      "IN_PROGRESS": "Open",
+      "COMPLETED": "Ended",
+      "CANCELLED": "Cancelled"
+    },
+    "openHint": "Medicines you sign now are recorded against this visit.",
+    "end": "End visit",
+    "endTitle": "End this visit?",
+    "endIntro": "The visit closes and its health records are stored. Sign any draft medicines first: a draft is not part of the record.",
+    "keepOpen": "Keep it open",
+    "stored": "Visit ended. Stored for this visit:",
+    "nothingStored": "Visit ended. Nothing was recorded at it, so no health record was stored.",
+    "records": {
+      "Prescription": "Prescription",
+      "OPConsultation": "Consultation note",
+      "DiagnosticReport": "Lab report",
+      "ImmunizationRecord": "Immunization record",
+      "HealthDocumentRecord": "Health document"
+    },
+    "recent": "Earlier visits",
+    "link": {
+      "NO_RECORDS": "No record stored",
+      "NOT_READY": "Not sent to ABDM",
+      "NO_ABHA_ADDRESS": "No ABHA address",
+      "WAITING": "Waiting to link",
+      "LINKING": "Linking",
+      "LINKED": "Linked to ABHA",
+      "FAILED": "Link failed"
+    },
+    "linkedByPatient": "linked by the patient",
+    "linkCode": {
+      "title": "Linking code for this patient",
+      "body": "The patient asked to link their visits from their health app. Read this code to them; they type it into the app.",
+      "standIn": "Test stand-in. The code is shown here only because no SMS provider is set. Not for real patients.",
+      "expires": "Valid until {time}",
+      "attemptsLeft": "Tries left: {count}"
+    }
+  },
+  "abdmPanel": {
+    "title": "ABDM record sharing",
+    "intro": "What passed between this clinic and ABDM. Message bodies and header values are never shown here.",
+    "adminsOnly": "This page is for the organization's administrators and auditors.",
+    "ready": "This clinic can send to ABDM.",
+    "notReady": "Nothing is sent to ABDM from this clinic yet.",
+    "standing": "Where it stands",
+    "withRecords": "Visits with records",
+    "linked": "Linked",
+    "linking": "Being linked",
+    "failed": "Link failed",
+    "notFindable": "Not yet findable elsewhere",
+    "noAddress": "Of those, patient has no ABHA address",
+    "tokens": "Link tokens held",
+    "pendingRequests": "Linking codes waiting",
+    "consentsGranted": "Consents granted",
+    "consentsEnded": "Consents revoked or expired",
+    "deskCodes": "Linking codes are shown at the desk instead of sent by SMS. This is a test stand-in.",
+    "exchanges": "Exchanges",
+    "none": "Nothing has been sent to or received from ABDM.",
+    "when": "When",
+    "what": "What",
+    "state": "State",
+    "answer": "Answer",
+    "headers": "Headers (name: length)",
+    "outbound": "Sent",
+    "inbound": "Received",
+    "bearer": "bearer token present",
+    "noBearer": "no bearer token",
+    "refresh": "Refresh",
+    "older": "Older"
   }
 }

@@ -4,11 +4,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 
 /** A GET query keyed by its path. Disabled until every path part is known. */
-export function useApi<T>(path: string | null, options: { enabled?: boolean } = {}) {
+export function useApi<T>(
+  path: string | null,
+  options: { enabled?: boolean; refetchEveryMs?: number } = {},
+) {
   return useQuery<T>({
     queryKey: [path],
     queryFn: () => api<T>(path ?? ''),
     enabled: Boolean(path) && (options.enabled ?? true),
+    ...(options.refetchEveryMs ? { refetchInterval: options.refetchEveryMs } : {}),
     retry: (count, error) =>
       count < 1 &&
       !(

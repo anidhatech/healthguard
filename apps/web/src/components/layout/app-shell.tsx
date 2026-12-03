@@ -3,6 +3,7 @@
 import { DEMO_AUTH_NOTICE, satisfiesAnyRole, type RoleRequirement } from '@healthguard/shared';
 import {
   Activity,
+  ArrowLeftRight,
   Bell,
   Building2,
   CalendarDays,
@@ -45,7 +46,10 @@ const NAV: Record<Area, { href: string; key: string; icon: LucideIcon }[]> = {
     { href: '/patient/profile', key: 'profile', icon: User },
   ],
   doctor: [{ href: '/doctor/dashboard', key: 'patients', icon: Stethoscope }],
-  admin: [{ href: '/admin/dashboard', key: 'admin', icon: Building2 }],
+  admin: [
+    { href: '/admin/dashboard', key: 'admin', icon: Building2 },
+    { href: '/admin/abdm', key: 'abdm', icon: ArrowLeftRight },
+  ],
 };
 
 const AREA_ROLES: Record<Area, RoleRequirement[]> = {
