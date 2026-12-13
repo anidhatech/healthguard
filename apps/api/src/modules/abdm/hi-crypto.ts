@@ -13,11 +13,12 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:cr
  * private key and gives a different coordinate, so it cannot stand in. The
  * point arithmetic is therefore done here, on that curve.
  *
- * NOT YET PROVEN AGAINST A PEER. The tests check this file against itself and
- * the curve arithmetic against Node's X25519. Until a record has made a round
- * trip through the Fidelius CLI, two details stay assumptions: that the
- * shared secret is the x coordinate as 32 bytes, left padded, and that a
- * requester accepts the public key as a bare 65 byte point.
+ * Proven against the Fidelius CLI 1.2.0 on 2026-12-13: records went both ways
+ * and, for the same inputs, both give the same bytes. That settled two things
+ * that had been assumptions: the shared secret is the x coordinate as 32
+ * bytes, left padded, and Fidelius takes the public key as a bare 65 byte
+ * point. The unit tests hold Fidelius' output for fixed inputs. It has not
+ * yet been proven against a live requester on the sandbox.
  */
 
 // Curve25519 is v^2 = u^3 + 486662 u^2 + u over this field (Montgomery form).

@@ -165,6 +165,69 @@ describe('encrypting a health record for a requester', () => {
   });
 });
 
+/**
+ * What the Fidelius CLI 1.2.0 (github.com/mgrmtech/fidelius-cli), the reference
+ * a requester is expected to behave like, gave on 2026-12-13 for made-up
+ * inputs. They are kept here so that the agreement holds without Java. The
+ * scalars and nonces are patterns, not secrets of anything.
+ */
+describe('agreement with the Fidelius reference', () => {
+  const provider = keyPairFromScalar(BigInt(`0x${'1'.repeat(61)}`));
+  const requester = keyPairFromScalar(BigInt(`0x${'2'.repeat(61)}`));
+  const providerNonce = Buffer.alloc(32, 0xa1).toString('base64');
+  const requesterNonce = Buffer.alloc(32, 0x5c).toString('base64');
+  const record = '{"resourceType":"Bundle","type":"document","note":"made up · నమూనా"}';
+  const PROVIDER_POINT =
+    'BCH3WTukDK8BTPGIloQ4WoGoQwsTLrm4OGExdUnP9lJhX9oh5O9Q7wxy96jNTQC0RhiXy27+NVgq0iu3cY4JhGE=';
+  const REQUESTER_POINT =
+    'BH/OmnylJeEtjoTQ469SQI0km9OY+ZV/w2RzRBcGT1N+C/nWI7Grm81l21NuFSQiNHtaDkvJWxNNq+nWEj6fwjE=';
+  const SEALED_BY_FIDELIUS =
+    '8FGCIMvGftGWfo7SUX3yZlPyU41FDLbQnPffX6fO8Ok8g5dXU3AR3R663wPIdKrzqHqTK7MaCWkE8xV/T8KrIrZdZNrmRib5FHigzOmlxrLgMhL2XqYtD01s/zGpgWc=';
+  // One point as Fidelius wrote it both ways: bare, and inside X.509.
+  const FIDELIUS_POINT =
+    'BFLGSMJnXZx2at1+P8F2Kkv9c9BDzyfwmcxYl42hf9UGPmjJ4QWKN9Uckprvdb8v4v72ECdctezzNjPR4gYgbK4=';
+  const FIDELIUS_X509 =
+    'MIIBMTCB6gYHKoZIzj0CATCB3gIBATArBgcqhkjOPQEBAiB/////////////////////////////////////////7TBEBCAqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqYSRShRAQge0Je0Je0Je0Je0Je0Je0Je0Je0Je0Je0JgtenHcQyGQEQQQqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0kWiCuGaG4oIa04B7dLHdI0UySPU1+bXxhsinpxaJ+ztPZAiAQAAAAAAAAAAAAAAAAAAAAFN753qL3nNZYEmMaXPXT7QIBCANCAARSxkjCZ12cdmrdfj/BdipL/XPQQ88n8JnMWJeNoX/VBj5oyeEFijfVHJKa73W/L+L+9hAnXLXs8zYz0eIGIGyu';
+
+  it('writes a public key as Fidelius writes it for the same private key', () => {
+    expect(provider.publicKey).toBe(PROVIDER_POINT);
+    expect(requester.publicKey).toBe(REQUESTER_POINT);
+  });
+
+  it('encrypts a record to the bytes Fidelius gives for the same inputs', () => {
+    const sealed = encryptHealthInformation(record, {
+      privateKey: provider.privateKey,
+      nonce: providerNonce,
+      peerPublicKey: requester.publicKey,
+      peerNonce: requesterNonce,
+    });
+    expect(sealed).toBe(SEALED_BY_FIDELIUS);
+  });
+
+  it('reads a record Fidelius encrypted', () => {
+    const read = decryptHealthInformation(SEALED_BY_FIDELIUS, {
+      privateKey: requester.privateKey,
+      nonce: requesterNonce,
+      peerPublicKey: provider.publicKey,
+      peerNonce: providerNonce,
+    });
+    expect(read).toBe(record);
+  });
+
+  it("reads Fidelius' X.509 form of a key as the same point as its bare form", () => {
+    expect(Buffer.from(FIDELIUS_X509, 'base64')).toHaveLength(309);
+    expect(decodePublicKey(FIDELIUS_X509)).toEqual(decodePublicKey(FIDELIUS_POINT));
+  });
+
+  it('takes a private key Fidelius wrote in 31 bytes, without its leading zero', () => {
+    const short = Buffer.from(provider.privateKey, 'base64').subarray(1).toString('base64');
+    expect(Buffer.from(short, 'base64')).toHaveLength(31);
+    expect(sharedSecret(short, requester.publicKey)).toEqual(
+      sharedSecret(provider.privateKey, requester.publicKey),
+    );
+  });
+});
+
 describe('readiness for Milestone 2', () => {
   const config = (over: Record<string, string> = {}) =>
     buildConfig({ DATABASE_URL: 'postgresql://localhost/test', ...over });
