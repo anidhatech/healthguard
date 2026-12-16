@@ -359,17 +359,18 @@ The owner asked to start the facility id now instead of waiting for Milestone 3.
 | 1 | A healthcare professional id in the sandbox, with the facility manager role | done 2026-12-16: the owner's own account on `hspsbx.abdm.gov.in/nhpr/v4`, role changed to "Healthcare Professional & Facility Manager" |
 | 2 | Register the facility in the sandbox HFR | done 2026-12-16 by the owner on the same site: "Anidha Test Clinic", private, Modern Medicine, Clinic/Dispensary, e-signed and submitted |
 | 3 | Facility id and status | done: facility id `IN3610002123`, submitted 2026-12-16 (the site's signed submission letter) |
-| 4 | Link the facility to the bridge as an HIP | done 2026-12-16 by the owner on the site's "Register HIP" page: software bridge id `SBXID_042480` ("Anidha Tech Solutions LLP"), HIP id `IN3610002123`, HIP name "Anidha Test Clinic", type HIP |
-| 5 | `abdm:scaffold-facility` shows the facility against the bridge | **not yet**: minutes after step 4 the gateway still answered `ABDM-1001` "No data found" (request id `60224f2c-e9a9-42cf-bc84-e282e91ed022`) |
-| 6 | Point the bridge's callback address at this system | pending: the bridge currently holds a `webhook.site` address, a public third-party inbox. A share scanned now would deliver a patient profile there, not here |
+| 4 | Link the facility to HealthGuard's bridge as an HIP | done 2026-12-16 by the owner on the site's "Register HIP" page, with HealthGuard's client id as the software bridge id. **HIP id `IN3610002123_1`**, HIP name "Anidha Test Clinic" |
+| 5 | `abdm:scaffold-facility` shows the facility against the bridge | done 2026-12-16: `GET /api/hiecm/gateway/v3/bridge-services` HTTP 200, request id `90047f92-cdc8-40d5-b58e-9efc789b1b59`. Bridge active, not blocklisted, entity Private; one service, id `IN3610002123_1`, name "Anidha Test Clinic", types HIP and HIU, active |
+| 6 | Point the bridge's callback address at this system | pending: the gateway holds a `webhook.site` address for this bridge, a public third-party inbox, although the portal shows the callback as not configured. A share scanned now would deliver a patient profile there, not here |
 | 7 | Set `FACILITY_ID` for the clinic, make the counter QR codes, verify the inbound caller, then run `SHARE_PATIENT_PROFILE_701` and `702` | pending |
 
 Findings:
 
-- **The software bridge id is not the client id.** `abdm:scaffold-facility --link` sent the client id as `bridgeId` to `POST /v1/bridges/MutipleHRPAddUpdateServices` and was refused inside an HTTP 200: code `2500`, "Bridge id ... not registered with role HFR" (request id `ae0f1b06-af0b-44b5-9884-c35a65173be3`). The site's page takes the software bridge id (`SBXID_...`) and linked at once.
+- **The HIP id is not the bare facility id.** The owner first linked the facility to the bridge of another of their sandbox products by mistake; that link took HIP id `IN3610002123` and was renamed "Anidha MediHire". The link to HealthGuard's bridge then got `IN3610002123_1`. That suffixed value is what `X-HIP-ID`, `metaData.hipId` and the counter QR code must carry for this system. The other link is still in place.
+- The software bridge id the site asks for is the product's client id. An earlier read of this as "not the client id" was wrong: the first id typed belonged to the other product.
+- `abdm:scaffold-facility --link` with HealthGuard's client id was refused before the site link existed: code `2500`, "Bridge id ... not registered with role HFR", inside an HTTP 200 (request id `ae0f1b06-af0b-44b5-9884-c35a65173be3`). The site's page linked the same pair at once. Not retried since.
 - A submitted facility could be linked without anyone's approval.
-- The site offers "Manage QR" for the linked HIP. Not opened yet; it may be where ABDM's own counter QR codes are made.
-- Open: why the gateway's `bridge-services` read for this client id shows nothing. Either it lags, or the client id and bridge `SBXID_042480` are not the same bridge in the gateway's eyes. To be re-read before step 7.
+- The site offers "Manage QR" for each linked HIP. Not opened yet; it may be where ABDM's own counter QR codes are made.
 
 ### Resend test, 2026-11-19
 

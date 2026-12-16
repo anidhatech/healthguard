@@ -3,10 +3,12 @@
  * (services) linked to it. With no arguments it only reads. With
  * `--link <facilityId> <facility name> <software bridge id>` it first links
  * that facility to the bridge as an HIP, then reads. The software bridge id
- * (`SBXID_...`) is not the client id: the sandbox refuses the client id here. Prints no token and no secret.
+ * is the product's client id. The sandbox refused this call once (code 2500,
+ * "not registered with role HFR") where the registry site's Register HIP page
+ * then linked the same pair. Prints no token and no secret.
  *
  *   pnpm --filter @healthguard/api abdm:scaffold-facility
- *   pnpm --filter @healthguard/api abdm:scaffold-facility --link IN0000000000 "Clinic name" SBXID_000000
+ *   pnpm --filter @healthguard/api abdm:scaffold-facility --link IN0000000000 "Clinic name" <client id>
  */
 import { randomUUID } from 'node:crypto';
 
