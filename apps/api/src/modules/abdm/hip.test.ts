@@ -20,6 +20,7 @@ import {
   openLinkToken,
   sealLinkToken,
 } from './hip-link-token.service.js';
+import { judgeBridgeServices } from './hip-preflight.js';
 import { hipReadiness, isPublicCallbackAddress } from './hip-readiness.js';
 
 const { P, N, G } = HI_CURVE_PARAMETERS;
@@ -225,6 +226,90 @@ describe('agreement with the Fidelius reference', () => {
     expect(sharedSecret(short, requester.publicKey)).toEqual(
       sharedSecret(provider.privateKey, requester.publicKey),
     );
+  });
+});
+
+describe('the sandbox preflight', () => {
+  const expected = { callbackUrl: 'https://clinic.example.org', hipId: 'IN0000000201' };
+  const answer = (over: { bridge?: object | null; services?: unknown } = {}) => ({
+    bridge:
+      over.bridge === null
+        ? undefined
+        : {
+            id: 'made-up-bridge',
+            name: 'Made-up clinic',
+            url: 'https://clinic.example.org',
+            active: true,
+            blocklisted: false,
+            ...over.bridge,
+          },
+    services: over.services ?? [
+      { id: 'IN0000000201', name: 'Made-up clinic', types: ['HIP'], active: true },
+    ],
+  });
+  const codes = (
+    body: unknown,
+    want: { callbackUrl: string | null; hipId: string | null } = expected,
+  ) => judgeBridgeServices(body, want).findings.map((finding) => finding.code);
+
+  it('passes when the address is ours and the facility is an active HIP', () => {
+    const result = judgeBridgeServices(answer(), expected);
+    expect(result.ok).toBe(true);
+    expect(result.services).toEqual([
+      { id: 'IN0000000201', name: 'Made-up clinic', types: ['HIP'], active: true },
+    ]);
+  });
+
+  it('compares addresses as the portal holds them', () => {
+    expect(codes(answer({ bridge: { url: 'https://Clinic.Example.org/' } }))).toEqual([]);
+    expect(codes(answer({ bridge: { url: 'https://other.example.org' } }))).toEqual([
+      'BRIDGE_URL_DIFFERS',
+    ]);
+  });
+
+  it('names a bridge that is missing, inactive, blocklisted or without an address', () => {
+    expect(codes(answer({ bridge: null }))).toEqual(['NO_BRIDGE']);
+    expect(codes({})).toEqual(['NO_BRIDGE', 'NO_SERVICES']);
+    expect(codes(null)).toEqual(['NO_BRIDGE', 'NO_SERVICES']);
+    expect(codes(answer({ bridge: { active: false, blocklisted: true } }))).toEqual([
+      'BRIDGE_INACTIVE',
+      'BRIDGE_BLOCKLISTED',
+    ]);
+    expect(codes(answer({ bridge: { url: '' } }))).toEqual(['BRIDGE_URL_MISSING']);
+    // A flag that is absent is not read as true.
+    expect(codes(answer({ bridge: { active: undefined } }))).toEqual(['BRIDGE_INACTIVE']);
+  });
+
+  it('says so when there is nothing here to compare with', () => {
+    expect(codes(answer(), { callbackUrl: null, hipId: null })).toEqual([
+      'CALLBACK_ADDRESS_NOT_GIVEN',
+      'FACILITY_ID_NOT_GIVEN',
+    ]);
+  });
+
+  it('names a facility that is absent, inactive or not a HIP', () => {
+    expect(codes(answer({ services: [] }))).toEqual(['NO_SERVICES']);
+    expect(codes(answer({ services: 'none' }))).toEqual(['NO_SERVICES']);
+    expect(
+      codes(answer({ services: [{ id: 'IN0000000999', types: ['HIP'], active: true }] })),
+    ).toEqual(['FACILITY_NOT_REGISTERED']);
+    expect(
+      codes(answer({ services: [{ id: 'in0000000201', types: ['HIP'], active: true }] })),
+    ).toEqual(['FACILITY_NOT_REGISTERED']);
+    expect(
+      codes(answer({ services: [{ id: 'IN0000000201', types: ['HIU'], active: false }] })),
+    ).toEqual(['FACILITY_INACTIVE', 'FACILITY_NOT_A_HIP']);
+  });
+
+  it('takes a facility listed once as a HIU and once as a HIP', () => {
+    const services = [
+      { id: 'IN0000000201', types: ['HIU'], active: true },
+      { id: 'IN0000000201', types: ['HIP'], active: true },
+      { name: 'no id', types: ['HIP'], active: true },
+    ];
+    const result = judgeBridgeServices(answer({ services }), expected);
+    expect(result.ok).toBe(true);
+    expect(result.services).toHaveLength(2);
   });
 });
 
