@@ -352,19 +352,24 @@ The owner asked to start the facility id now instead of waiting for Milestone 3.
 
 **Observed.** `abdm:scaffold-facility` (read-only) asked the gateway which facilities are linked to this client id's bridge: `GET /api/hiecm/gateway/v3/bridge-services` answered HTTP 400 `ABDM-1001` "No data found", request id `64659d47-c3e3-46e9-8bea-8ba9e8fe1100`. Nothing is linked yet.
 
-**What the guide says the facility id takes, in order.** None of it is observed yet.
+**Steps to the two open cases.**
 
-| # | Step | Needs | Status |
-|---|---|---|---|
-| 1 | A healthcare professional id (HPR id) in the sandbox, and that person's sign-in token | A person with an Aadhaar-linked mobile; the facility calls carry their token in `x-hprid-auth` | pending: owner to say who |
-| 2 | Register the facility in the sandbox HFR: basic, additional and detailed information, then submit (`/v1.5/facility/*` on `apihspsbx.abdm.gov.in/v4/int`) | Facility name, address with LGD codes, contact, ownership, type, timings; the submit call also names a verifying professional | pending |
-| 3 | Read back the facility id and its status (`Draft`, `Submitted`) | Step 2 | pending |
-| 4 | Link the facility to this client id's bridge as an HIP (`POST /v1/bridges/MutipleHRPAddUpdateServices`: facility id, facility name, bridge id, HIP name, type `HIP`, active) | Step 3 | pending |
-| 5 | `abdm:scaffold-facility` shows the facility against the bridge | Step 4 | pending |
-| 6 | Save the public callback address on the portal's Credentials page | A public `https://` address | pending |
-| 7 | Set `FACILITY_ID` for the clinic, make the counter QR codes, verify the inbound caller, then run `SHARE_PATIENT_PROFILE_701` and `702` | Steps 5 and 6, the sandbox PHR app | pending |
+| # | Step | Status |
+|---|---|---|
+| 1 | A healthcare professional id in the sandbox, with the facility manager role | done 2026-12-16: the owner's own account on `hspsbx.abdm.gov.in/nhpr/v4`, role changed to "Healthcare Professional & Facility Manager" |
+| 2 | Register the facility in the sandbox HFR | done 2026-12-16 by the owner on the same site: "Anidha Test Clinic", private, Modern Medicine, Clinic/Dispensary, e-signed and submitted |
+| 3 | Facility id and status | done: facility id `IN3610002123`, submitted 2026-12-16 (the site's signed submission letter) |
+| 4 | Link the facility to the bridge as an HIP | done 2026-12-16 by the owner on the site's "Register HIP" page: software bridge id `SBXID_042480` ("Anidha Tech Solutions LLP"), HIP id `IN3610002123`, HIP name "Anidha Test Clinic", type HIP |
+| 5 | `abdm:scaffold-facility` shows the facility against the bridge | **not yet**: minutes after step 4 the gateway still answered `ABDM-1001` "No data found" (request id `60224f2c-e9a9-42cf-bc84-e282e91ed022`) |
+| 6 | Point the bridge's callback address at this system | pending: the bridge currently holds a `webhook.site` address, a public third-party inbox. A share scanned now would deliver a patient profile there, not here |
+| 7 | Set `FACILITY_ID` for the clinic, make the counter QR codes, verify the inbound caller, then run `SHARE_PATIENT_PROFILE_701` and `702` | pending |
 
-Open point: the guide does not say whether a submitted sandbox facility needs anyone's approval before it can be linked. The status read in step 3 decides.
+Findings:
+
+- **The software bridge id is not the client id.** `abdm:scaffold-facility --link` sent the client id as `bridgeId` to `POST /v1/bridges/MutipleHRPAddUpdateServices` and was refused inside an HTTP 200: code `2500`, "Bridge id ... not registered with role HFR" (request id `ae0f1b06-af0b-44b5-9884-c35a65173be3`). The site's page takes the software bridge id (`SBXID_...`) and linked at once.
+- A submitted facility could be linked without anyone's approval.
+- The site offers "Manage QR" for the linked HIP. Not opened yet; it may be where ABDM's own counter QR codes are made.
+- Open: why the gateway's `bridge-services` read for this client id shows nothing. Either it lags, or the client id and bridge `SBXID_042480` are not the same bridge in the gateway's eyes. To be re-read before step 7.
 
 ### Resend test, 2026-11-19
 
