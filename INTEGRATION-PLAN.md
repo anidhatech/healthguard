@@ -346,6 +346,26 @@ Read by the agent in the tester's browser, signed in by the owner, at `sbxai.abd
 - **Facility registration is Milestone 4** (register facilities and professionals: onboarding a facility to the HFR and linking it to a bridge), with its own official guide at `docs.abdm.gov.in/skills/abdm-m4/`. The portal also lists a gateway and bridge-registry guide and a scan-and-register guide. None of the three is installed in this repository yet.
 - The portal states: "Use synthetic data only. Do not send real patient or production data to the sandbox." The Aadhaar OTP journeys were tested with real Aadhaar numbers of the owner's family, with their consent. **To raise with ABDM support:** which test identities are expected for the Aadhaar cases.
 
+### Facility registration for scan and share, started 2026-12-16
+
+The owner asked to start the facility id now instead of waiting for Milestone 3. ABDM's Milestone 4 guide (catalogue 2026.09.16) is installed at `.claude/skills/abdm-m4/`; it downloads from the Mac only.
+
+**Observed.** `abdm:scaffold-facility` (read-only) asked the gateway which facilities are linked to this client id's bridge: `GET /api/hiecm/gateway/v3/bridge-services` answered HTTP 400 `ABDM-1001` "No data found", request id `64659d47-c3e3-46e9-8bea-8ba9e8fe1100`. Nothing is linked yet.
+
+**What the guide says the facility id takes, in order.** None of it is observed yet.
+
+| # | Step | Needs | Status |
+|---|---|---|---|
+| 1 | A healthcare professional id (HPR id) in the sandbox, and that person's sign-in token | A person with an Aadhaar-linked mobile; the facility calls carry their token in `x-hprid-auth` | pending: owner to say who |
+| 2 | Register the facility in the sandbox HFR: basic, additional and detailed information, then submit (`/v1.5/facility/*` on `apihspsbx.abdm.gov.in/v4/int`) | Facility name, address with LGD codes, contact, ownership, type, timings; the submit call also names a verifying professional | pending |
+| 3 | Read back the facility id and its status (`Draft`, `Submitted`) | Step 2 | pending |
+| 4 | Link the facility to this client id's bridge as an HIP (`POST /v1/bridges/MutipleHRPAddUpdateServices`: facility id, facility name, bridge id, HIP name, type `HIP`, active) | Step 3 | pending |
+| 5 | `abdm:scaffold-facility` shows the facility against the bridge | Step 4 | pending |
+| 6 | Save the public callback address on the portal's Credentials page | A public `https://` address | pending |
+| 7 | Set `FACILITY_ID` for the clinic, make the counter QR codes, verify the inbound caller, then run `SHARE_PATIENT_PROFILE_701` and `702` | Steps 5 and 6, the sandbox PHR app | pending |
+
+Open point: the guide does not say whether a submitted sandbox facility needs anyone's approval before it can be linked. The status read in step 3 decides.
+
 ### Resend test, 2026-11-19
 
 Run by the owner as tester, from the Mac, with `abdm:scaffold-create --resend-test` on commit `049a8a4`.
