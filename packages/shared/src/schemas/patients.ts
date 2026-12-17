@@ -59,6 +59,9 @@ export const PatientProfileViewSchema = z.object({
   status: z.enum(['ACTIVE', 'INACTIVE', 'DECEASED']),
   isSynthetic: z.boolean(),
   abhaLinked: z.boolean(),
+  /** The last four digits only, for telling records apart on screen. */
+  abhaNumberMasked: z.string().nullable(),
+  abhaAddress: z.string().nullable(),
 });
 export type PatientProfileView = z.infer<typeof PatientProfileViewSchema>;
 

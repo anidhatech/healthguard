@@ -191,6 +191,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function DoctorPatientPage() {
   const t = useTranslations('doctor');
   const tr = useTranslations('records');
+  const ta = useTranslations('abha');
   const locale = useLocale();
   const { id } = useParams<{ id: string }>();
   const { data: session } = useSession();
@@ -224,6 +225,21 @@ export default function DoctorPatientPage() {
             {patient.phoneMasked || patient.email || patient.address ? (
               <p className="-mt-3 text-sm text-muted">
                 {[patient.phoneMasked, patient.email, patient.address].filter(Boolean).join(' · ')}
+              </p>
+            ) : null}
+            {patient.abhaNumberMasked || patient.abhaAddress ? (
+              <p className="-mt-3 text-sm text-muted">
+                {patient.abhaNumberMasked ? (
+                  <>
+                    {ta('abhaNumber')} <span className="font-mono">{patient.abhaNumberMasked}</span>
+                  </>
+                ) : null}
+                {patient.abhaNumberMasked && patient.abhaAddress ? ' · ' : null}
+                {patient.abhaAddress ? (
+                  <>
+                    {ta('abhaAddress')} <span className="font-mono">{patient.abhaAddress}</span>
+                  </>
+                ) : null}
               </p>
             ) : null}
             {isDoctor ? <VisitPanel patientId={id} /> : null}

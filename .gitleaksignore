@@ -6,5 +6,6 @@
 
 # A made-up sign-in password for a test-only doctor in a made-up clinic that
 # the integration test creates and deletes in the test database. Not a
-# credential for any system.
+# credential for any system. The file is on the Milestone 2 branch; the scan
+# reads every branch.
 7979b92e53be8df85227f2470ad8eb9511c891ee:apps/api/test/hip-clinic-visit.int.test.ts:generic-api-key:28

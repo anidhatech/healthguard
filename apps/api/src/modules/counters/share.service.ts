@@ -83,7 +83,32 @@ export class ShareService {
   ) {}
 
   get enabled(): boolean {
-    return this.config.env.ABDM_SHARE_INBOUND === 'on' && this.gateway !== null;
+    return (
+      this.config.env.ABDM_SHARE_INBOUND === 'on' &&
+      this.gateway !== null &&
+      Boolean(this.config.env.ABDM_SHARE_CALLER_ID)
+    );
+  }
+
+  /**
+   * Whether a call really comes from ABDM: its token is signed by the gateway,
+   * in date, and was issued to ABDM's own client. The gateway signs a token for
+   * every integrator, so the signature alone would let any of them post a
+   * made-up profile.
+   */
+  async admits(authorization: string | undefined): Promise<boolean> {
+    const expected = this.config.env.ABDM_SHARE_CALLER_ID;
+    if (!this.enabled || !this.gateway || !expected) return false;
+    const check = await this.gateway.caller.identify(authorization);
+    if (!check.ok) {
+      this.logger.warn({ reason: check.reason }, 'patient share refused');
+      return false;
+    }
+    if (check.caller.clientId !== expected) {
+      this.logger.warn({ reason: 'WRONG_CALLER' }, 'patient share refused');
+      return false;
+    }
+    return true;
   }
 
   /** Registers or matches the patient, queues them, and replies to ABDM with the token. */

@@ -77,12 +77,13 @@
    "build": "00cd848"
   },
   "scan-and-share": {
-   "state": "building",
-   "date": "2026-11-21",
+   "state": "tested",
+   "date": "2026-12-17",
    "snapshot": {
-    "SHARE_PATIENT_PROFILE_701": "open",
-    "SHARE_PATIENT_PROFILE_702": "open"
-   }
+    "SHARE_PATIENT_PROFILE_701": "PASS",
+    "SHARE_PATIENT_PROFILE_702": "CONDITIONAL PASS"
+   },
+   "build": "87ada54"
   }
  },
  "screens": {

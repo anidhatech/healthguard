@@ -13,6 +13,7 @@
 import { createServer } from 'node:http';
 import QRCode from 'qrcode';
 import { ask, closeTerminal, createObservedGateway, print, shape, step } from './abdm-scaffold.js';
+import type { AbdmGateway } from './abdm.module.js';
 
 const SHARE_PATH = '/api/v3/hip/patient/share';
 /** Header values that identify the call and no person, shown as they came. */
@@ -22,21 +23,36 @@ type Json = Record<string, unknown>;
 const object = (value: unknown): Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : {};
 
-/** Says how the caller identified itself without showing the credential. */
-function describeAuthorization(value: string): string {
+/**
+ * Says how the caller identified itself without showing the credential: the
+ * token's shape, whether ABDM's published keys verify it, and which client it
+ * was issued to. That client id is what `ABDM_SHARE_CALLER_ID` must be set to.
+ */
+async function describeAuthorization(value: string, gateway: AbdmGateway): Promise<string> {
   const [scheme, token = ''] = value.split(' ');
   const parts = token.split('.');
   if (parts.length !== 3) return `${scheme ?? ''} credential, ${token.length} characters`;
+  let shapeLine: string;
   try {
     const header = object(JSON.parse(Buffer.from(parts[0] ?? '', 'base64url').toString('utf8')));
     const claims = object(JSON.parse(Buffer.from(parts[1] ?? '', 'base64url').toString('utf8')));
-    return (
+    shapeLine =
       `${scheme ?? ''} JWT, alg ${String(header.alg)}, kid present ${Boolean(header.kid)}, ` +
-      `claims: ${Object.keys(claims).join(', ')}`
-    );
+      `claims: ${Object.keys(claims).join(', ')}`;
   } catch {
     return `${scheme ?? ''} token in three parts, not readable as a JWT`;
   }
+  const check = await gateway.caller.identify(value).catch(() => null);
+  if (!check) return `${shapeLine}\n  caller check: could not run`;
+  if (!check.ok) return `${shapeLine}\n  caller check: NOT verified (${check.reason})`;
+  const { clientId, audience } = check.caller;
+  const own = clientId !== null && clientId === process.env.ABDM_CLIENT_ID;
+  return (
+    `${shapeLine}\n` +
+    `  caller check: signed by the gateway's published keys, issuer as expected, in date\n` +
+    `  issued to client: ${own ? '(your own client id)' : (clientId ?? '(none)')}\n` +
+    `  audience: ${audience.length ? audience.join(', ') : '(none)'}`
+  );
 }
 
 async function main(): Promise<number> {
@@ -85,13 +101,15 @@ async function main(): Promise<number> {
   const server = createServer((request, response) => {
     let raw = '';
     request.on('data', (chunk: Buffer) => (raw += chunk.toString('utf8')));
-    request.on('end', () => {
+    request.on('end', () => void received());
+    const received = async () => {
       const path = (request.url ?? '').split('?')[0] ?? '';
       print(`\n== inbound ${request.method ?? ''} ${path}`);
       for (const [name, value] of Object.entries(request.headers)) {
         const text = Array.isArray(value) ? value.join(', ') : (value ?? '');
-        if (name === 'authorization') print(`  ${name}: ${describeAuthorization(text)}`);
-        else if (SHOW_HEADER.has(name)) print(`  ${name}: ${text}`);
+        if (name === 'authorization') {
+          print(`  ${name}: ${await describeAuthorization(text, gateway)}`);
+        } else if (SHOW_HEADER.has(name)) print(`  ${name}: ${text}`);
         else print(`  ${name}: (${text.length} characters)`);
       }
       let body: unknown = null;
@@ -136,7 +154,7 @@ async function main(): Promise<number> {
         });
         print(`on-share answered ${answer.status}. Does the PHR app show token ${tokenNumber}?`);
       });
-    });
+    };
   });
   await new Promise<void>((resolve) => server.listen(port, resolve));
   print(`Listening on port ${port} for ${SHARE_PATH}. Press Ctrl+C to stop.`);
