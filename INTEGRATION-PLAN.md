@@ -364,7 +364,7 @@ The owner asked to start the facility id now instead of waiting for Milestone 3.
 | 6 | Point the bridge's callback address at this system | done for building, 2026-12-16: `abdm:scaffold-share` sent `PATCH /api/hiecm/gateway/v3/bridge/url` with the owner's tunnel address and got HTTP 202 (request id `9dcdb9ab-e0b7-4064-b068-ff526a3199da`); the gateway's `bridge-services` read showed the new address at once (request id `eba9f203-5347-45c0-a280-856600d7793c`). The earlier `webhook.site` address is gone. The tunnel address changes on every restart, so this call is repeated each time, and a hosted address is still needed before the tester session |
 | 7 | Receive one real share on the observer script | done 2026-12-17, see "First real share" below |
 | 8 | Verify the inbound caller | built 2026-12-17 (`abdm-caller.ts`, tests in `share.int.test.ts`); ABDM's own client id read from a second observed share the same day: `gateway` |
-| 9 | Set the clinic's facility id to `IN3610002123_1`, make two counters, then run `SHARE_PATIENT_PROFILE_701` and `702` against this system | pending |
+| 9 | Set the clinic's facility id to `IN3610002123_1`, make two counters, then run `SHARE_PATIENT_PROFILE_701` and `702` against this system | run 2026-12-17, see "Scan and share run against this system" below. Every expected behaviour was observed; the cases stay open in the tracker until the request ids of the calls are copied from the API log |
 
 #### First real share, 2026-12-17
 
@@ -390,6 +390,26 @@ Findings:
 - `abdm:scaffold-facility --link` with HealthGuard's client id was refused before the site link existed: code `2500`, "Bridge id ... not registered with role HFR", inside an HTTP 200 (request id `ae0f1b06-af0b-44b5-9884-c35a65173be3`). The site's page linked the same pair at once. Not retried since.
 - A submitted facility could be linked without anyone's approval.
 - The site offers "Manage QR" for each linked HIP. Not opened yet; it may be where ABDM's own counter QR codes are made.
+
+#### Scan and share run against this system, 2026-12-17
+
+Run by the owner as tester on commit `9781e78`, with `ABDM_SHARE_INBOUND=on` and `ABDM_SHARE_CALLER_ID=gateway`, the API behind a tunnel registered as the bridge URL (`PATCH /api/hiecm/gateway/v3/bridge/url` HTTP 202, request id `7722ee64-80c2-4be9-9fd7-d398cf4fd4d9`). The clinic "Sandbox Test Clinic" carries facility id `IN3610002123_1`; the desk added counters `OPD1` and `LAB1` on the Counters screen. One person, one ABHA number, two ABHA addresses, the sandbox PHR app on Android. Before the run a call to the share route with no token was answered 401. Nothing was typed at the desk in any step.
+
+| # | Case and step | What the tester did | App showed | This system (audit trail and queue, times UTC) |
+|---|---|---|---|---|
+| 1 | `701` new patient | scanned `OPD1`, Get Token, agreed | token 1, valid 60 minutes | 05:46:36 `PatientProfile` CREATE by SYSTEM, ABHA linked; `QueueEntry` CREATE, source `ABDM_SHARE`, patient `CREATED`; record `STC-000003`; patients 2 to 3; reply `SENT` |
+| 2 | `702` step 1, revisit | marked token 1 as seen, scanned `OPD1`, same ABHA address | token 2 | 05:47:45 entry CLOSED by the desk; 05:48:13 `QueueEntry` CREATE, patient `MATCHED`; same record; patients still 3; reply `SENT` |
+| 3 | `702` step 2, another ABHA address | created a second ABHA address on the same ABHA number, scanned `OPD1` | token 2, under the new address | 05:51:19 `PatientProfile` UPDATE by SYSTEM, fields `abhaAddress`; no new patient, no new entry |
+| 4 | `702` step 3, repeat scan while waiting | scanned `OPD1` again, same address | token 2 | entry for token 2 touched at 05:56:06; still one ACTIVE entry at `OPD1`; no audit CREATE |
+| 5 | `702` step 4, another counter | scanned `LAB1` | token 1, counter `LAB1` | 05:59:13 `QueueEntry` CREATE, patient `MATCHED`; `LAB1` token 1 ACTIVE beside `OPD1` token 2 ACTIVE; one patient across all three entries; patients still 3; reply `SENT` |
+
+Evidence held on the tester's machine, not in git: the app's token screen for steps 1 (first observed share), 3, 4 and 5, the app's home screen showing token 2 with its countdown, and the Counters screen after steps 1, 2, 3, 4 and 5.
+
+Still to capture before the two cases are marked passed in the tracker:
+
+- The request ids of the five inbound shares and the five `on-share` replies, from the API's log. The audit rows the system writes for a share carry no request id; that is worth adding.
+- A screenshot of the patient record showing the shared details and the second ABHA address.
+- The inbound body and the `on-share` body for each step, which the skill's exit condition asks to be pasted with the mobile masked. The API logs no bodies by design; the body shape is the one recorded under "First real share".
 
 ### Resend test, 2026-11-19
 
