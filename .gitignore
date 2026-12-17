@@ -53,3 +53,9 @@ abdm-ft/evidence/
 abdm-ft/draft-report-*
 abdm-ft/evidence-report/
 abdm-ft/evidence-report-small/
+
+# Terraform working files and state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan

@@ -1,0 +1,143 @@
+# HealthGuard hosted demo: the whole stack on one small server, behind Caddy,
+# which gets and renews the HTTPS certificate for SITE_ADDRESS on its own.
+#
+# This is the stack for the ABDM sandbox work: DEMO_MODE is off, the database
+# holds a real clinic created with `db:create-clinic`, and no synthetic seed runs.
+# `infrastructure/demo/deploy.sh` copies this file to the server and starts it;
+# `infrastructure/demo/README.md` has the whole procedure.
+#
+# Two files feed it, both written on the server by the deploy:
+#   .env         the settings held in the AWS Parameter Store (keys, passwords)
+#   release.env  REGISTRY, IMAGE_TAG and SITE_ADDRESS for this release
+name: healthguard
+
+x-api-environment: &api-environment
+  NODE_ENV: production
+  DEMO_MODE: 'false'
+  DATABASE_URL: postgresql://healthguard:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/healthguard
+  REDIS_URL: redis://redis:6379
+  APP_BASE_URL: https://${SITE_ADDRESS:?set SITE_ADDRESS}
+  API_PUBLIC_URL: https://${SITE_ADDRESS}
+  # Requests arrive through Caddy and the web container, both on the private Docker network.
+  TRUST_PROXY: 'true'
+  LOG_PRETTY: 'false'
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+services:
+  caddy:
+    image: caddy:2
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+    logging: *logging
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: healthguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: healthguard
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # A small server: keep PostgreSQL's memory use modest.
+    command: ['postgres', '-c', 'shared_buffers=128MB', '-c', 'max_connections=40']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U healthguard -d healthguard']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    # Rate limits and queues only: nothing here needs to survive a restart.
+    command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory', '96mb']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+    restart: unless-stopped
+
+  migrate:
+    image: ${REGISTRY:?set REGISTRY}/healthguard/tools:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ['pnpm', 'db:migrate']
+    environment: *api-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+    restart: 'no'
+
+  # One-off commands such as `db:create-clinic`; see the README. Never started by `up`.
+  tools:
+    image: ${REGISTRY}/healthguard/tools:${IMAGE_TAG}
+    profiles: ['tools']
+    env_file:
+      - .env
+    environment: *api-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: ${REGISTRY}/healthguard/api:${IMAGE_TAG}
+    env_file:
+      - .env
+    environment: *api-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+  worker:
+    image: ${REGISTRY}/healthguard/api:${IMAGE_TAG}
+    command: ['node', '--enable-source-maps', 'dist/worker.js']
+    env_file:
+      - .env
+    environment: *api-environment
+    # The worker serves no HTTP, so the image's HTTP health check does not apply.
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+  web:
+    image: ${REGISTRY}/healthguard/web:${IMAGE_TAG}
+    environment:
+      APP_BASE_URL: https://${SITE_ADDRESS}
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
