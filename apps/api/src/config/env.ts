@@ -69,7 +69,12 @@ export const EnvSchema = z
     // The client id ABDM's own gateway calls in with. A shared profile is
     // refused unless its token was issued to this client, so sharing stays
     // off while this is unset.
-    ABDM_SHARE_CALLER_ID: z.string().trim().min(1).optional(),
+    // Empty means not set, as in `.env.example`.
+    ABDM_SHARE_CALLER_ID: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => value || undefined),
     // The `iss` of gateway tokens. Defaults to the gateway's central-registry realm.
     ABDM_GATEWAY_ISSUER: z.url().optional(),
     // The patient app a counter QR code opens. The sandbox host is the default.
