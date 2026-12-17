@@ -10,7 +10,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 // Read when the harness builds its configuration, so it is set before that import runs.
 vi.hoisted(() => {
   process.env.ABDM_SHARE_INBOUND = 'on';
+  process.env.ABDM_SHARE_CALLER_ID = 'abdm-gateway-test';
 });
+
+import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 
 import { buildConfig } from '../src/config/env.js';
 import { ABDM_GATEWAY, createAbdmGateway } from '../src/modules/abdm/abdm.module.js';
@@ -38,11 +41,34 @@ interface OnShare {
 }
 const abdm = { replies: [] as OnShare[], refuse: false };
 
+// A made-up signing key standing in for ABDM's, and a second one it never published.
+const ISSUER = 'https://dev.abdm.gov.in/auth/realms/central-registry';
+const abdmKey = await generateKeyPair('RS256');
+const strangerKey = await generateKeyPair('RS256');
+const publishedKeys = {
+  keys: [{ ...(await exportJWK(abdmKey.publicKey)), kid: 'abdm-1', use: 'sig' }],
+};
+
+/** The `Authorization` value a call would carry, as ABDM's gateway signs it unless told otherwise. */
+async function bearer(
+  over: { clientId?: string; key?: CryptoKey; expiresIn?: number; issuer?: string } = {},
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const token = await new SignJWT({ clientId: over.clientId ?? 'abdm-gateway-test', typ: 'Bearer' })
+    .setProtectedHeader({ alg: 'RS256', kid: 'abdm-1' })
+    .setIssuer(over.issuer ?? ISSUER)
+    .setIssuedAt(now - 600)
+    .setExpirationTime(now + (over.expiresIn ?? 300))
+    .sign(over.key ?? abdmKey.privateKey);
+  return `Bearer ${token}`;
+}
+
 const fakeFetch = ((url: string | URL, init?: RequestInit) => {
   const path = new URL(url.toString()).pathname;
   if (path.endsWith('/sessions')) {
     return Promise.resolve(Response.json({ accessToken: 'gateway-token', expiresIn: 1200 }));
   }
+  if (path.endsWith('/gateway/v3/certs')) return Promise.resolve(Response.json(publishedKeys));
   if (path.endsWith('/patient-share/v3/on-share')) {
     if (abdm.refuse) return Promise.resolve(Response.json({ message: 'refused' }, { status: 400 }));
     abdm.replies.push({
@@ -190,12 +216,33 @@ describe('counters', () => {
 });
 
 describe('a profile shared at a counter', () => {
+  const unknownFacility = {
+    intent: 'PROFILE_SHARE',
+    metaData: { hipId: 'IN9999999999', context: 'OPD1' },
+  };
+
   it('is acknowledged at once on the address ABDM posts to, with no session', async () => {
     await request(app.getHttpServer())
       .post(SHARE)
       .set('REQUEST-ID', '00000000-0000-4000-8000-0000000000aa')
-      .send({ intent: 'PROFILE_SHARE', metaData: { hipId: 'IN9999999999', context: 'OPD1' } })
+      .set('Authorization', await bearer())
+      .send(unknownFacility)
       .expect(200);
+  });
+
+  it('is refused unless the token is signed by ABDM, in date, and issued to ABDM itself', async () => {
+    const refused = async (authorization?: string) => {
+      const call = request(app.getHttpServer()).post(SHARE);
+      if (authorization) void call.set('Authorization', authorization);
+      await call.send(unknownFacility).expect(401);
+    };
+    await refused();
+    await refused('Bearer not-a-token');
+    await refused(await bearer({ key: strangerKey.privateKey }));
+    await refused(await bearer({ expiresIn: -300 }));
+    await refused(await bearer({ issuer: 'https://example.test/realms/other' }));
+    // Signed by ABDM, but for another integrator: any of them can get such a token.
+    await refused(await bearer({ clientId: 'another-integrator' }));
   });
 
   it('ignores a facility or a counter it does not know, and registers nobody', async () => {

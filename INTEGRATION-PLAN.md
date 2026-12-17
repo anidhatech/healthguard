@@ -294,8 +294,8 @@ The owner has no facility id (HIP id) yet, so no share can reach us and nothing 
 
 Open, to settle from a real share:
 
-- **How ABDM identifies itself on the inbound call is not in the guide and is not checked yet.** Until it is, the route must stay off outside a test run: anyone who knew the address and a facility id could post a made-up profile.
-- The unit of the token's `expiry` (3600 is sent, assuming seconds).
+- **How ABDM identifies itself on the inbound call**: observed on 2026-12-17 (see "First real share" below) and now checked. The call carries `Authorization: Bearer` with a JWT signed RS256 by the gateway's central-registry realm, the same realm and key that sign this system's own session token. The route answers 401 unless the token verifies against the gateway's published keys (`GET /api/hiecm/gateway/v3/certs`, readable with the usual headers and no token), is in date, has the expected issuer, **and** was issued to ABDM's own client (`ABDM_SHARE_CALLER_ID`). The last part matters: the gateway signs a token for every integrator, so a valid signature alone would let any of them post a made-up profile. **Still open: the value of ABDM's own client id.** The first observation printed claim names only. `abdm:scaffold-share` now prints it; until it is read and set, sharing stays off whatever `ABDM_SHARE_INBOUND` says.
+- The unit of the token's `expiry`: settled on 2026-12-17, seconds (3600 was shown by the app as 60 minutes).
 - A share that carries only a year of birth is stored as 1 January of that year.
 - A queue entry stands in for the visit; a care context in ABDM's sense belongs to Milestone 2.
 
@@ -362,7 +362,26 @@ The owner asked to start the facility id now instead of waiting for Milestone 3.
 | 4 | Link the facility to HealthGuard's bridge as an HIP | done 2026-12-16 by the owner on the site's "Register HIP" page, with HealthGuard's client id as the software bridge id. **HIP id `IN3610002123_1`**, HIP name "Anidha Test Clinic" |
 | 5 | `abdm:scaffold-facility` shows the facility against the bridge | done 2026-12-16: `GET /api/hiecm/gateway/v3/bridge-services` HTTP 200, request id `90047f92-cdc8-40d5-b58e-9efc789b1b59`. Bridge active, not blocklisted, entity Private; one service, id `IN3610002123_1`, name "Anidha Test Clinic", types HIP and HIU, active |
 | 6 | Point the bridge's callback address at this system | done for building, 2026-12-16: `abdm:scaffold-share` sent `PATCH /api/hiecm/gateway/v3/bridge/url` with the owner's tunnel address and got HTTP 202 (request id `9dcdb9ab-e0b7-4064-b068-ff526a3199da`); the gateway's `bridge-services` read showed the new address at once (request id `eba9f203-5347-45c0-a280-856600d7793c`). The earlier `webhook.site` address is gone. The tunnel address changes on every restart, so this call is repeated each time, and a hosted address is still needed before the tester session |
-| 7 | Set `FACILITY_ID` for the clinic, make the counter QR codes, verify the inbound caller, then run `SHARE_PATIENT_PROFILE_701` and `702` | pending |
+| 7 | Receive one real share on the observer script | done 2026-12-17, see "First real share" below |
+| 8 | Verify the inbound caller | built 2026-12-17 (`abdm-caller.ts`, tests in `share.int.test.ts`); ABDM's own client id still to be read from one more observed share and set as `ABDM_SHARE_CALLER_ID` |
+| 9 | Set the clinic's facility id to `IN3610002123_1`, make two counters, then run `SHARE_PATIENT_PROFILE_701` and `702` against this system | pending |
+
+#### First real share, 2026-12-17
+
+Run by the owner with the sandbox PHR app on Android ("ABHA Sbx", distributed as an APK; the Play Store app is production and the web PHR app has no scanner) against `abdm:scaffold-share` behind a tunnel. The observer registers nobody, so this is **not** a run of `SHARE_PATIENT_PROFILE_701`.
+
+| Call | HTTP | Request id | Observed |
+|---|---|---|---|
+| `PATCH /api/hiecm/gateway/v3/bridge/url` | 202 | `8950262d-0296-4283-8083-c68a0ba3f275` | new tunnel address registered |
+| inbound `POST /api/v3/hip/patient/share` | answered 200 | `de5b8ac9-58bc-46be-b567-59a9c5c690f8` | `intent` `PROFILE_SHARE`; `metaData` carries `hipId` (equal to `IN3610002123_1`), `context` (`OPD1`, the counter in the QR), and also `hprId`, `latitude`, `longitude`; `profile.patient` carries `abhaNumber`, `abhaAddress`, `name`, `gender`, `dayOfBirth`, `monthOfBirth`, `yearOfBirth`, `address` (`line`, `district`, `state`, `pincode`) and `phoneNumber`. Headers: `authorization` (Bearer JWT, RS256, key id present), `request-id`, `timestamp`, `x-hip-id` equal to the HIP id. No `x-cm-id` |
+| `POST /api/hiecm/patient-share/v3/on-share` | 202 | `58d16480-42fb-4e74-a4d7-c8ce824f132b` | token `1`, `expiry` `3600` |
+
+The app showed token number 1, "Valid only for 60 minutes", for "Anidha Test Clinic", counter `OPD1`. So `expiry` `3600` reads as 60 minutes: **the unit is seconds.**
+
+Also learned:
+
+- The QR link opened in a desktop browser shows ABDM's chooser of PHR apps; its "ABHA" entry leads to the production app. The share completes only inside the sandbox app.
+- The QR the script draws in the terminal with text characters could not be read by the phone. A PNG of the same link scanned at once.
 
 Findings:
 

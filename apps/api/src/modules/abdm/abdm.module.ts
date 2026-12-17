@@ -1,5 +1,6 @@
 import { Global, Logger, Module } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../../config/env.js';
+import { AbdmCallerVerifier } from './abdm-caller.js';
 import { AbdmCrypto } from './abdm-crypto.js';
 import { AbdmHttpClient } from './abdm-http.client.js';
 import { AbdmSessionService } from './abdm-session.service.js';
@@ -11,6 +12,8 @@ export interface AbdmGateway {
   http: AbdmHttpClient;
   session: AbdmSessionService;
   crypto: AbdmCrypto;
+  /** Checks the token ABDM sends on a call into this system. */
+  caller: AbdmCallerVerifier;
 }
 
 /** `null` unless `ABDM_ADAPTER=sandbox`: nothing reaches ABDM by default. */
@@ -46,7 +49,17 @@ export function createAbdmGateway(
     deps.now,
   );
   const crypto = new AbdmCrypto(http, () => session.accessToken(), deps.now, CERTIFICATE_CACHE_MS);
-  return { http, session, crypto };
+  const caller = new AbdmCallerVerifier(
+    http,
+    {
+      issuer:
+        env.ABDM_GATEWAY_ISSUER ??
+        `${env.ABDM_GATEWAY_URL.replace(/\/+$/, '')}/auth/realms/central-registry`,
+      cacheMs: CERTIFICATE_CACHE_MS,
+    },
+    deps.now,
+  );
+  return { http, session, crypto, caller };
 }
 
 /**

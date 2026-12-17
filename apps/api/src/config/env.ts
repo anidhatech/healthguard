@@ -66,6 +66,12 @@ export const EnvSchema = z
     ABDM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
     // Whether ABDM may post a profile shared at a counter. Off until switched on.
     ABDM_SHARE_INBOUND: z.enum(['off', 'on']).default('off'),
+    // The client id ABDM's own gateway calls in with. A shared profile is
+    // refused unless its token was issued to this client, so sharing stays
+    // off while this is unset.
+    ABDM_SHARE_CALLER_ID: z.string().trim().min(1).optional(),
+    // The `iss` of gateway tokens. Defaults to the gateway's central-registry realm.
+    ABDM_GATEWAY_ISSUER: z.url().optional(),
     // The patient app a counter QR code opens. The sandbox host is the default.
     ABDM_PHR_URL: z.url().default('https://phrsbx.abdm.gov.in'),
     // Sent as the token's `expiry`. The specification gives no unit; 3600 assumes seconds.
