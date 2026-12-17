@@ -22,7 +22,7 @@ import {
   type RequestMeta,
 } from '../../common/actor.js';
 import { Roles } from '../../common/decorators.js';
-import { dateOnly, maskPhone, patientDisplayName } from '../../common/mapping.js';
+import { dateOnly, maskAbhaNumber, maskPhone, patientDisplayName } from '../../common/mapping.js';
 import { zod } from '../../common/zod.pipe.js';
 import { ClockService } from '../../infrastructure/clock/clock.service.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
@@ -254,6 +254,8 @@ export class PatientsController {
       status: row.status,
       isSynthetic: row.isSynthetic,
       abhaLinked: Boolean(row.abhaAddress),
+      abhaNumberMasked: maskAbhaNumber(row.abhaNumber),
+      abhaAddress: row.abhaAddress,
     };
   }
 }

@@ -224,7 +224,8 @@ export class CountersController {
 /**
  * Where ABDM posts a profile shared at a counter: `/api/v3/hip/patient/share`.
  * It is answered at once and the work follows, as ABDM asks. No session
- * exists on this call, so it is refused entirely unless sharing is switched on.
+ * exists on this call: it is refused entirely unless sharing is switched on,
+ * and refused with 401 unless its token shows it comes from ABDM.
  */
 @ApiExcludeController()
 @Controller({ path: 'hip/patient', version: '3' })
@@ -236,11 +237,15 @@ export class PatientShareController {
   @Public()
   @Post('share')
   @HttpCode(200)
-  receive(
+  async receive(
     @Headers('request-id') requestId: string | undefined,
+    @Headers('authorization') authorization: string | undefined,
     @Body() body: unknown,
-  ): Record<string, never> {
+  ): Promise<Record<string, never>> {
     if (!this.share.enabled) throw Problems.notFound('route');
+    if (!(await this.share.admits(authorization))) {
+      throw Problems.unauthenticated('This call does not come from ABDM.');
+    }
     void this.share
       .process(requestId?.trim() || randomUUID(), body)
       .then((outcome) => this.logger.log({ outcome: outcome.status }, 'patient share handled'))

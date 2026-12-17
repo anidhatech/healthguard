@@ -40,6 +40,13 @@ export function maskPhone(phone: string | null): string | null {
   return `${phone.slice(0, 3)} ••••• ••${phone.slice(-3)}`;
 }
 
+/** An ABHA number with only its last four digits readable. */
+export function maskAbhaNumber(abhaNumber: string | null): string | null {
+  const digits = (abhaNumber ?? '').replace(/\D/g, '');
+  if (digits.length < 4) return null;
+  return `••-••••-••••-${digits.slice(-4)}`;
+}
+
 export function patientDisplayName(patient: {
   givenName: string;
   familyName: string | null;

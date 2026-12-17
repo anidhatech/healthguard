@@ -99,9 +99,9 @@ One row per functionality, written by `abdm-ft/abdm_report.py tracker`. Never ed
 
 <!-- abdm-tracker start: written by abdm_report.py tracker. Never edit it by hand -->
 
-Entity type: private. Run: ui. Workbook: M1_ABHA_CREATION_VERIFICATION_SCAN_AND_SHARE.xlsx. Written 2026-12-01.
+Entity type: private. Run: ui. Workbook: M1_ABHA_CREATION_VERIFICATION_SCAN_AND_SHARE.xlsx. Written 2026-12-17.
 
-In scope: 7 functionalities. 6 passed, 1 building. Mandatory cases: 32, 30 passed, 0 failing, 2 open.
+In scope: 7 functionalities. 7 passed. Mandatory cases: 32, 32 passed, 0 failing, 0 open.
 
 | # | Functionality | Mandatory cases and results | Screen or route | State | Date | Build |
 |---|---|---|---|---|---|---|
@@ -111,7 +111,7 @@ In scope: 7 functionalities. 6 passed, 1 building. Mandatory cases: 32, 30 passe
 | 4 | Find a forgotten ABHA by mobile (`find-abha-mobile`) | VRFY_ABHA_301 PASS, VRFY_ABHA_302 PASS, VRFY_ABHA_303 PASS, VRFY_ABHA_304 PASS, VRFY_ABHA_305 PASS, VRFY_ABHA_306 PASS, VRFY_ABHA_307 PASS, VRFY_ABHA_308 PASS | VRFY_ABHA_301: /doctor/abha/verify, Look up by: Mobile number: ten digits only, else 'Please enter a valid mobile number.' and no search is sent; VRFY_ABHA_302: /doctor/abha/verify, Look up by: Mobile number: Search lists every ABHA on the mobile with masked ABHA number, name and gender, before any OTP; VRFY_ABHA_303: /doctor/abha/verify, Look up by: Mobile number: 'ABHA details not found...' with a Create ABHA button that carries the mobile over, and no OTP step; VRFY_ABHA_304: /doctor/abha/verify, Look up by: Mobile number: Send OTP appears only after one account is chosen; the choice is kept to verification; resend rules as on the other logins; VRFY_ABHA_305: /doctor/abha/verify, Look up by: Mobile number: OTP step, then the chosen profile only, with the shared profile and card view; VRFY_ABHA_306: /doctor/abha/verify, Look up by: Mobile number: shared details form, name, date of birth and gender read only; saved through PatientRegistration; VRFY_ABHA_307: /doctor/abha/verify, Look up by: Mobile number: a wrong OTP shows ABDM's message, opens no profile, and can be retried; VRFY_ABHA_308: /doctor/abha/verify, Look up by: Mobile number: save step shows 'This ABHA profile is already linked to HMIS Beneficiary ID.' with the ABHA's details beside the record's, and offers no new record | passed | 2026-11-23 | 00cd848 |
 | 5 | Log in with Aadhaar OTP (`login-aadhaar-otp`) | VRFY_ABHA_401 PASS, VRFY_ABHA_402 PASS, VRFY_ABHA_403 PASS, VRFY_ABHA_404 PASS, VRFY_ABHA_405 PASS | VRFY_ABHA_401: /doctor/abha/verify: Aadhaar number, 12 digits only, masked, 'Aadhaar Number is not valid' with no call; consent screen; VRFY_ABHA_402: /doctor/abha/verify OTP step: a wrong OTP shows ABDM's message and stays on the step; VRFY_ABHA_403: /doctor/abha/verify: No ABHA found, with ABDM's message and Create ABHA, which opens /doctor/abha/create at consent without asking for the Aadhaar again; VRFY_ABHA_404: /doctor/abha/verify: ABHA verified, profile, card download, then save or link to the patient record; VRFY_ABHA_405: /doctor/abha/verify OTP step: Resend OTP with a 60 second counter, two resends, then the limit message | passed | 2026-11-23 | 00cd848 |
 | 6 | Link one ABHA number to one patient record (`link-one-abha-per-patient`) | TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER PASS | TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER: Register a patient (/doctor/register) and every ABHA journey, through PatientRegistrationService: an ABHA number already linked returns that patient and creates no new record | passed | 2026-11-23 | 00cd848 |
-| 7 | Scan and share at a counter (`scan-and-share`) | SHARE_PATIENT_PROFILE_701 needs tester, SHARE_PATIENT_PROFILE_702 needs tester | SHARE_PATIENT_PROFILE_701: POST /api/v3/hip/patient/share registers the patient from the shared profile with no desk input and replies on on-share with the counter's token; /doctor/counters shows the QR code and the queue; SHARE_PATIENT_PROFILE_702: POST /api/v3/hip/patient/share matches a returning patient, updates the ABHA address, keeps one active entry per counter and opens a new one for another counter; /doctor/counters shows both queues | building | 2026-11-21 | not recorded |
+| 7 | Scan and share at a counter (`scan-and-share`) | SHARE_PATIENT_PROFILE_701 PASS, SHARE_PATIENT_PROFILE_702 CONDITIONAL PASS | SHARE_PATIENT_PROFILE_701: POST /api/v3/hip/patient/share registers the patient from the shared profile with no desk input and replies on on-share with the counter's token; /doctor/counters shows the QR code and the queue; SHARE_PATIENT_PROFILE_702: POST /api/v3/hip/patient/share matches a returning patient, updates the ABHA address, keeps one active entry per counter and opens a new one for another counter; /doctor/counters shows both queues | passed | 2026-12-17 | 87ada54 |
 | 8 | Update the mobile on an ABHA (`update-mobile`) | none for a private entity |  | optional, not in scope |  |  |
 | 9 | Read an ABHA QR code (`read-abha-qr`) | none for a private entity |  | optional, not in scope |  |  |
 | 10 | Create ABHA by face authentication (`create-abha-face-auth`) | none for a private entity |  | optional, not in scope |  |  |
@@ -294,8 +294,8 @@ The owner has no facility id (HIP id) yet, so no share can reach us and nothing 
 
 Open, to settle from a real share:
 
-- **How ABDM identifies itself on the inbound call is not in the guide and is not checked yet.** Until it is, the route must stay off outside a test run: anyone who knew the address and a facility id could post a made-up profile.
-- The unit of the token's `expiry` (3600 is sent, assuming seconds).
+- **How ABDM identifies itself on the inbound call**: observed on 2026-12-17 (see "First real share" below) and now checked. The call carries `Authorization: Bearer` with a JWT signed RS256 by the gateway's central-registry realm, the same realm and key that sign this system's own session token. The route answers 401 unless the token verifies against the gateway's published keys (`GET /api/hiecm/gateway/v3/certs`, readable with the usual headers and no token), is in date, has the expected issuer, **and** was issued to ABDM's own client (`ABDM_SHARE_CALLER_ID`). The last part matters: the gateway signs a token for every integrator, so a valid signature alone would let any of them post a made-up profile. ABDM's own client id was read from a second observed share on 2026-12-17 (inbound request id `06d4ba34-0c24-4998-8cc1-9a90b3d6331c`): the token verified against the published keys, with the expected issuer, in date, **issued to client `gateway`**, audience `account`. So `ABDM_SHARE_CALLER_ID=gateway` in the sandbox. While it is unset, sharing stays off whatever `ABDM_SHARE_INBOUND` says.
+- The unit of the token's `expiry`: settled on 2026-12-17, seconds (3600 was shown by the app as 60 minutes).
 - A share that carries only a year of birth is stored as 1 January of that year.
 - A queue entry stands in for the visit; a care context in ABDM's sense belongs to Milestone 2.
 
@@ -305,7 +305,7 @@ The integration tests drive every rule above against a stand-in for ABDM, and th
 
 The owner will obtain the facility id (HIP id) during Milestone 3, not now, and asked for the rest of Milestone 1 to proceed. Consequences, stated so nobody reads more into the tracker than is there:
 
-- Scan and share stays **built and unobserved**, with its inbound route off. `SHARE_PATIENT_PROFILE_701` and `702` are mandatory for a private entity and cannot be run without a facility id, a registered callback address and the PHR app. In the tester session they are to be recorded `needs-human`, naming the facility id as what was asked for and not available in this run. They are not `not-run`: they apply.
+- (Superseded on 2026-12-17: scan and share was run against this system, see "Scan and share run against this system".) At the time of this note, scan and share stayed **built and unobserved**, with its inbound route off. `SHARE_PATIENT_PROFILE_701` and `702` are mandatory for a private entity and cannot be run without a facility id, a registered callback address and the PHR app. In the tester session they are to be recorded `needs-human`, naming the facility id as what was asked for and not available in this run. They are not `not-run`: they apply.
 - Milestone 1 therefore cannot be reported complete until those two cases are run. The other 30 mandatory cases can be.
 - Link one ABHA per patient is marked built: the lookup before creating a record, the unique ABHA number per clinic, and the "already linked" outcome are in every journey and covered by the integration tests. The tester saw the already-linked outcome from a mobile search on 2026-11-21.
 
@@ -342,9 +342,78 @@ Read by the agent in the tester's browser, signed in by the owner, at `sbxai.abd
 
 - **The M1 exit request** takes: start, end and tentative demo dates; a functional testing certificate (one PDF, up to 5 MB); functional testing reports (Excel workbooks, up to 3 files, 5 MB each); a WASA audit certificate with the audit agency, audit date and validity; a signed undertaking in the portal's format; and optional additional evidence (PDFs, up to 8 files, 5 MB each). Submitting locks the form. M2 and M3 stay locked until M1 is submitted.
 - **Not in hand:** the WASA audit certificate, the functional testing certificate and the undertaking. The workbook (0.1 MB) and a draft report with blurred screenshots (2 MB) fit the limits.
-- **The callback address** is saved on the portal's Credentials page, and saving it registers the bridge with the gateway. It must start with `https://`, carry no port, and use only lower-case letters, digits and hyphens after the host name. It is not set. The bridge-URL call in `abdm:scaffold-share` was a guess and is not needed.
+- **The callback address** is saved on the portal's Credentials page, and saving it registers the bridge with the gateway. It must start with `https://`, carry no port, and use only lower-case letters, digits and hyphens after the host name. It is not set. The bridge-URL call in `abdm:scaffold-share` was observed to work on 2026-12-16 (see the facility registration section), so the portal page is not the only way.
 - **Facility registration is Milestone 4** (register facilities and professionals: onboarding a facility to the HFR and linking it to a bridge), with its own official guide at `docs.abdm.gov.in/skills/abdm-m4/`. The portal also lists a gateway and bridge-registry guide and a scan-and-register guide. None of the three is installed in this repository yet.
 - The portal states: "Use synthetic data only. Do not send real patient or production data to the sandbox." The Aadhaar OTP journeys were tested with real Aadhaar numbers of the owner's family, with their consent. **To raise with ABDM support:** which test identities are expected for the Aadhaar cases.
+
+### Facility registration for scan and share, started 2026-12-16
+
+The owner asked to start the facility id now instead of waiting for Milestone 3. ABDM's Milestone 4 guide (catalogue 2026.09.16) is installed at `.claude/skills/abdm-m4/`; it downloads from the Mac only.
+
+**Observed.** `abdm:scaffold-facility` (read-only) asked the gateway which facilities are linked to this client id's bridge: `GET /api/hiecm/gateway/v3/bridge-services` answered HTTP 400 `ABDM-1001` "No data found", request id `64659d47-c3e3-46e9-8bea-8ba9e8fe1100`. Nothing is linked yet.
+
+**Steps to the two open cases.**
+
+| # | Step | Status |
+|---|---|---|
+| 1 | A healthcare professional id in the sandbox, with the facility manager role | done 2026-12-16: the owner's own account on `hspsbx.abdm.gov.in/nhpr/v4`, role changed to "Healthcare Professional & Facility Manager" |
+| 2 | Register the facility in the sandbox HFR | done 2026-12-16 by the owner on the same site: "Anidha Test Clinic", private, Modern Medicine, Clinic/Dispensary, e-signed and submitted |
+| 3 | Facility id and status | done: facility id `IN3610002123`, submitted 2026-12-16 (the site's signed submission letter) |
+| 4 | Link the facility to HealthGuard's bridge as an HIP | done 2026-12-16 by the owner on the site's "Register HIP" page, with HealthGuard's client id as the software bridge id. **HIP id `IN3610002123_1`**, HIP name "Anidha Test Clinic" |
+| 5 | `abdm:scaffold-facility` shows the facility against the bridge | done 2026-12-16: `GET /api/hiecm/gateway/v3/bridge-services` HTTP 200, request id `90047f92-cdc8-40d5-b58e-9efc789b1b59`. Bridge active, not blocklisted, entity Private; one service, id `IN3610002123_1`, name "Anidha Test Clinic", types HIP and HIU, active |
+| 6 | Point the bridge's callback address at this system | done for building, 2026-12-16: `abdm:scaffold-share` sent `PATCH /api/hiecm/gateway/v3/bridge/url` with the owner's tunnel address and got HTTP 202 (request id `9dcdb9ab-e0b7-4064-b068-ff526a3199da`); the gateway's `bridge-services` read showed the new address at once (request id `eba9f203-5347-45c0-a280-856600d7793c`). The earlier `webhook.site` address is gone. The tunnel address changes on every restart, so this call is repeated each time, and a hosted address is still needed before the tester session |
+| 7 | Receive one real share on the observer script | done 2026-12-17, see "First real share" below |
+| 8 | Verify the inbound caller | built 2026-12-17 (`abdm-caller.ts`, tests in `share.int.test.ts`); ABDM's own client id read from a second observed share the same day: `gateway` |
+| 9 | Set the clinic's facility id to `IN3610002123_1`, make two counters, then run `SHARE_PATIENT_PROFILE_701` and `702` against this system | run 2026-12-17, see "Scan and share run against this system" below. Recorded 2026-12-17 with the tester's approval: `SHARE_PATIENT_PROFILE_701` PASS, `SHARE_PATIENT_PROFILE_702` CONDITIONAL PASS (no care context is created at the share; that is Milestone 2 work) |
+
+#### First real share, 2026-12-17
+
+Run by the owner with the sandbox PHR app on Android ("ABHA Sbx", distributed as an APK; the Play Store app is production and the web PHR app has no scanner) against `abdm:scaffold-share` behind a tunnel. The observer registers nobody, so this is **not** a run of `SHARE_PATIENT_PROFILE_701`.
+
+| Call | HTTP | Request id | Observed |
+|---|---|---|---|
+| `PATCH /api/hiecm/gateway/v3/bridge/url` | 202 | `8950262d-0296-4283-8083-c68a0ba3f275` | new tunnel address registered |
+| inbound `POST /api/v3/hip/patient/share` | answered 200 | `de5b8ac9-58bc-46be-b567-59a9c5c690f8` | `intent` `PROFILE_SHARE`; `metaData` carries `hipId` (equal to `IN3610002123_1`), `context` (`OPD1`, the counter in the QR), and also `hprId`, `latitude`, `longitude`; `profile.patient` carries `abhaNumber`, `abhaAddress`, `name`, `gender`, `dayOfBirth`, `monthOfBirth`, `yearOfBirth`, `address` (`line`, `district`, `state`, `pincode`) and `phoneNumber`. Headers: `authorization` (Bearer JWT, RS256, key id present), `request-id`, `timestamp`, `x-hip-id` equal to the HIP id. No `x-cm-id` |
+| `POST /api/hiecm/patient-share/v3/on-share` | 202 | `58d16480-42fb-4e74-a4d7-c8ce824f132b` | token `1`, `expiry` `3600` |
+
+The app showed token number 1, "Valid only for 60 minutes", for "Anidha Test Clinic", counter `OPD1`. So `expiry` `3600` reads as 60 minutes: **the unit is seconds.**
+
+Also learned:
+
+- The QR link opened in a desktop browser shows ABDM's chooser of PHR apps; its "ABHA" entry leads to the production app. The share completes only inside the sandbox app.
+- The QR the script draws in the terminal with text characters could not be read by the phone. A PNG of the same link scanned at once.
+
+Findings:
+
+- **The HIP id is not the bare facility id.** The owner first linked the facility to the bridge of another of their sandbox products by mistake; that link took HIP id `IN3610002123` and was renamed "Anidha MediHire". The link to HealthGuard's bridge then got `IN3610002123_1`. That suffixed value is what `X-HIP-ID`, `metaData.hipId` and the counter QR code must carry for this system. The other link is still in place.
+- The software bridge id the site asks for is the product's client id. An earlier read of this as "not the client id" was wrong: the first id typed belonged to the other product.
+- `abdm:scaffold-facility --link` with HealthGuard's client id was refused before the site link existed: code `2500`, "Bridge id ... not registered with role HFR", inside an HTTP 200 (request id `ae0f1b06-af0b-44b5-9884-c35a65173be3`). The site's page linked the same pair at once. Not retried since.
+- A submitted facility could be linked without anyone's approval.
+- The site offers "Manage QR" for each linked HIP. Not opened yet; it may be where ABDM's own counter QR codes are made.
+
+#### Scan and share run against this system, 2026-12-17
+
+Run by the owner as tester on commit `9781e78`, with `ABDM_SHARE_INBOUND=on` and `ABDM_SHARE_CALLER_ID=gateway`, the API behind a tunnel registered as the bridge URL (`PATCH /api/hiecm/gateway/v3/bridge/url` HTTP 202, request id `7722ee64-80c2-4be9-9fd7-d398cf4fd4d9`). The clinic "Sandbox Test Clinic" carries facility id `IN3610002123_1`; the desk added counters `OPD1` and `LAB1` on the Counters screen. One person, one ABHA number, two ABHA addresses, the sandbox PHR app on Android. Before the run a call to the share route with no token was answered 401. Nothing was typed at the desk in any step.
+
+| # | Case and step | What the tester did | App showed | This system (audit trail and queue, times UTC) |
+|---|---|---|---|---|
+| 1 | `701` new patient | scanned `OPD1`, Get Token, agreed | token 1, valid 60 minutes | 05:46:36 `PatientProfile` CREATE by SYSTEM, ABHA linked; `QueueEntry` CREATE, source `ABDM_SHARE`, patient `CREATED`; record `STC-000003`; patients 2 to 3; reply `SENT` |
+| 2 | `702` step 1, revisit | marked token 1 as seen, scanned `OPD1`, same ABHA address | token 2 | 05:47:45 entry CLOSED by the desk; 05:48:13 `QueueEntry` CREATE, patient `MATCHED`; same record; patients still 3; reply `SENT` |
+| 3 | `702` step 2, another ABHA address | created a second ABHA address on the same ABHA number, scanned `OPD1` | token 2, under the new address | 05:51:19 `PatientProfile` UPDATE by SYSTEM, fields `abhaAddress`; no new patient, no new entry |
+| 4 | `702` step 3, repeat scan while waiting | scanned `OPD1` again, same address | token 2 | entry for token 2 touched at 05:56:06; still one ACTIVE entry at `OPD1`; no audit CREATE |
+| 5 | `702` step 4, another counter | scanned `LAB1` | token 1, counter `LAB1` | 05:59:13 `QueueEntry` CREATE, patient `MATCHED`; `LAB1` token 1 ACTIVE beside `OPD1` token 2 ACTIVE; one patient across all three entries; patients still 3; reply `SENT` |
+
+Evidence held on the tester's machine, not in git: the app's token screen for steps 1 (first observed share), 3, 4 and 5, the app's home screen showing token 2 with its countdown, and the Counters screen after steps 1, 2, 3, 4 and 5.
+
+Two more scans were made the same day to photograph a revisit, with a second patient who was already on file (`STC-000001`): 06:12:36 `QueueEntry` CREATE, patient `MATCHED`, app token 3 at `OPD1`; the desk marked it as seen at 06:14:41; 06:14:52 `QueueEntry` CREATE, patient `MATCHED`, app token 4. Patients still 3. Sharing was switched off and the tunnel stopped afterwards.
+
+The run also showed that the patient record screen did not show the ABHA number or address, so the address update could not be checked on screen. Build `87ada54` adds them (the number masked to its last four digits); the tester's screenshots of the record are from that build.
+
+What the evidence does not hold:
+
+- The request ids of the inbound shares and the `on-share` replies. The API log was lost on a restart, and the audit rows the system writes for a share carry no request id; that is worth adding.
+- A phone screenshot of the one scan that created the new record (step 1 of the table). The Counters screen, the patient record and the audit trail show it.
+- The inbound body and the `on-share` body for each step, which the skill's exit condition asks to be pasted with the mobile masked. The API logs no bodies by design; the body shape is the one recorded under "First real share".
 
 ### Resend test, 2026-11-19
 
