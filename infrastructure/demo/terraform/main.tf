@@ -259,7 +259,7 @@ resource "aws_iam_role_policy_attachment" "snapshots" {
 }
 
 resource "aws_dlm_lifecycle_policy" "snapshots" {
-  description        = "HealthGuard demo: daily disk snapshot, kept for ${var.snapshot_days} days"
+  description        = "HealthGuard demo daily disk snapshot"
   execution_role_arn = aws_iam_role.snapshots.arn
   state              = "ENABLED"
 
