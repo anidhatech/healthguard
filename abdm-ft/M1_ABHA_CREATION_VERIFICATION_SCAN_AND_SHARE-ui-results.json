@@ -44,7 +44,7 @@
   "id": "CRT_ABHA_106",
   "outcome": "passed",
   "iterations": 1,
-  "response": "Screen: after each resend 'OTP sent to Aadhaar registered mobile number ending with ******2255' with 'Resend available in 57 s \u00b7 1 resend left', then 'no resends left'; a third attempt shows 'Maximum OTP resend attempts reached. Please try again after 30 mins'",
+  "response": "Screen: after each resend 'OTP sent to Aadhaar registered mobile number ending with ******2255' with 'Resend available in 57 s · 1 resend left', then 'no resends left'; a third attempt shows 'Maximum OTP resend attempts reached. Please try again after 30 mins'",
   "remarks": "Resend was available after 60 seconds, twice at most, with a visible countdown and count. A third attempt showed the maximum-attempts message and sent nothing. The OTP from the second resend was then verified",
   "steps": [
    {
@@ -398,7 +398,7 @@
   "id": "VRFY_ABHA_405",
   "outcome": "passed",
   "iterations": 1,
-  "response": "Screen: 'Resend available in 56 s \u00b7 1 resend left', then 'no resends left'; a third attempt: 'Maximum OTP resend attempts reached. Please try again after 30 mins'",
+  "response": "Screen: 'Resend available in 56 s · 1 resend left', then 'no resends left'; a third attempt: 'Maximum OTP resend attempts reached. Please try again after 30 mins'",
   "remarks": "On the Aadhaar login, Resend OTP became available after 60 seconds, was allowed twice with a visible countdown and count, and a third attempt showed the maximum-attempts message as the sheet quotes it. The OTP from the second resend then verified"
  },
  {
@@ -428,29 +428,52 @@
  },
  {
   "id": "SHARE_PATIENT_PROFILE_701",
-  "outcome": "needs-human",
+  "outcome": "passed",
   "iterations": 1,
-  "response": "Not run: no share can reach the system without a facility id",
-  "remarks": "Needs tester: a facility id (HIP id) registered in the sandbox and linked to this client id, a public callback address registered with ABDM, a counter QR code and the ABDM sandbox PHR app; asked at readiness and at the case, and the owner will obtain the facility id in Milestone 3. The receiving side is built and tested against a stand-in only",
+  "response": "PHR app (ABDM sandbox app on Android), 2026-12-17, builds 9781e78 and 87ada54: counter QR scanned, profile shown with ABHA number, ABHA address, name, gender, date of birth, then 'Here is your token number', 'Valid only for 60 minutes', Counter-id OPD1, HIP ID IN3610002123_1, Facility Name Anidha Test Clinic. HealthGuard, Counters and queue: 'Out-patient desk · OPD1', 'Waiting: 1', 'Token 1 <name> STC-000003'. Patient record STC-000003 shows the name, age, gender, date of birth, masked mobile, address, and 'ABHA number ••-••••-••••-<last four> · ABHA address <address>' as shared. Audit trail 05:46:36 UTC: PatientProfile CREATE by SYSTEM, ABHA linked; QueueEntry CREATE, source ABDM_SHARE, patient CREATED; token reply to ABDM SENT (on-share HTTP 202)",
+  "remarks": "The patient scanned the facility QR code, agreed, and received a token valid for 60 minutes; the details reached the HIP and the system registered a new patient from them with nothing typed and no click at the desk (patients on file went from 2 to 3). The inbound call is accepted only with a token signed by the ABDM gateway and issued to its own client; a call with no token was answered 401 before the run. Evidence note: the phone screenshot of the scan that created the new record was not taken. Phone screenshots of the token screen are held for a share at the same counter observed earlier the same day and for five later scans in this run; the new registration itself is shown by the Counters screen, the patient record and the audit trail. The request ids of the calls in this run were not captured",
   "steps": [
    {
     "step": 1,
-    "outcome": "needs-human",
-    "note": "a facility id, a registered callback address, a counter QR code and the PHR app"
+    "outcome": "passed"
+   },
+   {
+    "step": 2,
+    "outcome": "passed"
+   },
+   {
+    "step": 3,
+    "outcome": "passed"
+   },
+   {
+    "step": 4,
+    "outcome": "passed"
    }
   ]
  },
  {
   "id": "SHARE_PATIENT_PROFILE_702",
-  "outcome": "needs-human",
+  "outcome": "conditional-pass",
   "iterations": 1,
-  "response": "Not run: no share can reach the system without a facility id",
-  "remarks": "Needs tester: a facility id (HIP id) registered in the sandbox and linked to this client id, a public callback address, the QR codes of two counters, a second ABHA address and the ABDM sandbox PHR app; asked at readiness and at the case, and the owner will obtain the facility id in Milestone 3",
+  "response": "PHR app and HealthGuard, 2026-12-17, builds 9781e78 and 87ada54. Step 1, revisit: first patient, entry marked as seen, same QR and ABHA address, app token 2, Counters 'Token 2 <name> STC-000003', audit QueueEntry CREATE patient MATCHED; repeated with a second, already registered patient: app 'Here is your token number' 3, Counters 'Token 3 <name> STC-000001', marked as seen, scanned again, app token 4, Counters 'Token 4 <name> STC-000001', audit MATCHED both times. Step 2, another ABHA address of the same ABHA number: app token 2 under the new address, Counters unchanged 'Token 2 <name> STC-000003', patient record shows the new ABHA address, audit PatientProfile UPDATE fields abhaAddress. Step 3, same QR and address while waiting: app token 2, still one waiting entry at OPD1, no new entry. Step 4, other counter: app token 1 with Counter-id LAB1, Counters 'Laboratory · LAB1 Waiting: 1 Token 1 <name> STC-000003' beside 'Token 2' at OPD1. Patients on file stayed at 3 throughout; every token reply SENT",
+  "remarks": "Expected Result met: for revisits the system reused the existing patient record, made no duplicate registration, and handled the queue and token by counter: a new entry and the next token after the earlier one was closed, the same entry and token on a repeat scan, a new entry and token at another counter, and the ABHA address updated on the existing record. Condition: the sheet's step 1 also says a care context is created under the existing beneficiary id; this system opens the queue entry and does not create a care context at the share, which belongs to its Milestone 2 linking work. Evidence note: the first revisit of the first patient has no phone screenshot of its own, so the revisit was repeated with a second patient and photographed. The request ids of the calls in this run were not captured",
   "steps": [
    {
     "step": 1,
-    "outcome": "needs-human",
-    "note": "a facility id, a registered callback address, two counter QR codes, a second ABHA address and the PHR app"
+    "outcome": "passed",
+    "note": "record reused and next token issued; condition: no care context is created at the share"
+   },
+   {
+    "step": 2,
+    "outcome": "passed"
+   },
+   {
+    "step": 3,
+    "outcome": "passed"
+   },
+   {
+    "step": 4,
+    "outcome": "passed"
    }
   ]
  },
