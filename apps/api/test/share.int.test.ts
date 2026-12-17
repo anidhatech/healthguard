@@ -342,6 +342,12 @@ describe('a profile shared at a counter', () => {
     const rows = await patients();
     expect(rows).toHaveLength(1);
     expect(rows[0]?.abhaAddress).toBe('share.person.two@sbx');
+    // The desk sees which ABHA address the record now holds, and only the end of the number.
+    const record = await desk.agent.get(`/api/v1/patients/${rows[0]?.id}`).expect(200);
+    expect(record.body.data).toMatchObject({
+      abhaAddress: 'share.person.two@sbx',
+      abhaNumberMasked: '••-••••-••••-0107',
+    });
     expect(abdm.replies.at(-1)?.body.acknowledgement.abhaAddress).toBe('share.person.two@sbx');
   });
 
