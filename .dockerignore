@@ -12,3 +12,15 @@ apps/api/src/generated
 !.env.example
 storage
 *.log
+
+# Never part of an image: local settings anywhere in the tree, Terraform's
+# downloads and state, test evidence, and agent tooling
+**/.env
+**/.env.*
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+abdm-ft
+.claude
+**/.agents
+**/.windsurf
