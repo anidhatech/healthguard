@@ -25,11 +25,18 @@ if [ "${1:-}" != "--no-build" ]; then
   aws ecr get-login-password --region "$region" |
     docker login --username AWS --password-stdin "$registry" > /dev/null
   for target in tools api web; do
+    if aws ecr describe-images --region "$region" --repository-name "healthguard/$target" \
+      --image-ids "imageTag=$tag" > /dev/null 2>&1; then
+      echo "Already in the registry: $target ($tag)"
+      continue
+    fi
     echo "Building $target ($tag)"
     docker build --platform linux/arm64 --target "$target" \
       --file "$root/infrastructure/docker/Dockerfile" \
       --tag "$registry/healthguard/$target:$tag" "$root"
     docker push --quiet "$registry/healthguard/$target:$tag"
+    # The pushed image is not needed here again; the tools image alone is several GB.
+    docker rmi "$registry/healthguard/$target:$tag" > /dev/null
   done
 fi
 
