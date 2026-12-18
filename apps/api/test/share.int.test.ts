@@ -294,6 +294,11 @@ describe('a profile shared at a counter', () => {
       where: { organizationId: CLINIC, resourceType: 'PatientProfile', action: 'CREATE' },
     });
     expect(audit?.actorType).toBe('SYSTEM');
+    // The queue entry's audit row names ABDM's REQUEST-ID, so a run can be traced afterwards.
+    const queued = await db.auditEvent.findFirst({
+      where: { organizationId: CLINIC, resourceType: 'QueueEntry', action: 'CREATE' },
+    });
+    expect(queued?.metadata).toMatchObject({ source: 'ABDM_SHARE', requestId });
     const queue = await desk.agent
       .get(`${COUNTERS}/${(await entries())[0]?.counterId}/queue`)
       .expect(200);
