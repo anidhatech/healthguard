@@ -68,7 +68,8 @@ export const EnvSchema = z
     ABDM_SHARE_INBOUND: z.enum(['off', 'on']).default('off'),
     // The client id ABDM's own gateway calls in with. A shared profile is
     // refused unless its token was issued to this client, so sharing stays
-    // off while this is unset.
+    // off while this is unset. The Milestone 2 callbacks are held to the same
+    // check, so they stay off while it is unset too.
     // Empty means not set, as in `.env.example`.
     ABDM_SHARE_CALLER_ID: z
       .string()

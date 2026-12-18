@@ -11,6 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // Read when the harness builds its configuration, so it is set before that import runs.
 vi.hoisted(() => {
   process.env.ABDM_HIP_CALLBACKS = 'on';
+  process.env.ABDM_SHARE_CALLER_ID = 'abdm-gateway-test';
 });
 
 import { ABDM_GATEWAY } from '../src/modules/abdm/abdm.module.js';
@@ -22,6 +23,7 @@ import {
 import { HI_REFUSALS, isPushAddress } from '../src/modules/abdm/hip-data-transfer.service.js';
 import { db, resetTo, startApp } from './harness.js';
 import {
+  abdmBearer,
   clinicIds,
   eventually,
   fakeAbdm,
@@ -41,7 +43,7 @@ const NOT_NAMED = id('0e3');
 const OTHERS_VISIT = id('0e4');
 const CONSENT = id('0a1');
 const ADDRESS = 'made.up.604@sbx';
-const BEARER = 'Bearer made-up-callback-token-0604';
+const BEARER = await abdmBearer();
 const PUSH_URL = 'https://hiu.example.org/data/push';
 const ON_NOTIFY = '/consent/v3/request/hip/on-notify';
 const ON_REQUEST = '/health-information/hip/on-request';

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // Read when the harness builds its configuration, so it is set before that import runs.
 vi.hoisted(() => {
   process.env.ABDM_HIP_CALLBACKS = 'on';
+  process.env.ABDM_SHARE_CALLER_ID = 'abdm-gateway-test';
   process.env.ABDM_CALLBACK_WINDOW_SECONDS = '60';
   process.env.ABDM_LINK_TOKEN_KEY = Buffer.alloc(32, 8).toString('base64');
 });
@@ -17,6 +18,7 @@ import { ABDM_GATEWAY } from '../src/modules/abdm/abdm.module.js';
 import { HipCareContextService } from '../src/modules/abdm/hip-care-context.service.js';
 import { db, resetTo, startApp } from './harness.js';
 import {
+  abdmBearer,
   addRecord,
   clinicIds,
   eventually,
@@ -34,7 +36,7 @@ const NO_PHONE = '019f0000-0000-7000-8000-0000006020b3';
 const VISIT = '019f0000-0000-7000-8000-0000006020e1';
 const SECOND = '019f0000-0000-7000-8000-0000006020e2';
 const ADDRESS = 'made.up.602@sbx';
-const BEARER = 'Bearer made-up-callback-token-0602';
+const BEARER = await abdmBearer();
 const LINK = '/api/hiecm/hip/v3/link/carecontext';
 const NOTIFY = '/api/hiecm/hip/v3/link/context/notify';
 const SMS = '/api/hiecm/hip/v3/link/patient/links/sms/notify2';

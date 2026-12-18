@@ -318,10 +318,21 @@ describe('readiness for Milestone 2', () => {
     buildConfig({ DATABASE_URL: 'postgresql://localhost/test', ...over });
   const ready = config({
     ABDM_HIP_CALLBACKS: 'on',
+    ABDM_SHARE_CALLER_ID: 'abdm-gateway-test',
     API_PUBLIC_URL: 'https://clinic.example.org',
   });
   const clinic = { hfrId: 'IN0000000201', isDemo: false };
   const codes = (list: { code: string }[]) => list.map((entry) => entry.code);
+
+  it('warns when callbacks are on and the client ABDM calls in as is not set', () => {
+    const readiness = hipReadiness({
+      config: config({ ABDM_HIP_CALLBACKS: 'on', API_PUBLIC_URL: 'https://clinic.example.org' }),
+      gatewayPresent: true,
+      organization: clinic,
+    });
+    expect(readiness.canSend).toBe(true);
+    expect(codes(readiness.warnings)).toEqual(['CALLER_ID_NOT_SET']);
+  });
 
   it('has nothing to say when everything is in place', () => {
     const readiness = hipReadiness({ config: ready, gatewayPresent: true, organization: clinic });

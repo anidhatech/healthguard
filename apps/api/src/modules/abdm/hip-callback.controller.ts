@@ -53,8 +53,6 @@ function withoutCredentials(kind: HipCallbackKind, body: unknown): unknown {
   return kept;
 }
 
-const BEARER = /^Bearer\s+\S+/i;
-
 function header(request: Request, name: string): string | null {
   const value = request.headers[name];
   const first = Array.isArray(value) ? value[0] : value;
@@ -71,13 +69,18 @@ function responseRequestId(body: unknown): string | null {
 
 /**
  * Checks a delivery, records it whole, and hands it on. Three things are held
- * before any handler runs: a bearer token is present; an answer answers a call
- * this system made; and the delivery is for a facility this system serves. A
- * delivery that fails one is logged by header name and dropped: not stored,
- * not answered. The checks fail closed.
+ * before any handler runs: the call really comes from ABDM; an answer answers
+ * a call this system made; and the delivery is for a facility this system
+ * serves. A delivery that fails one is logged by header name and dropped: not
+ * stored, not answered. The checks fail closed.
  *
- * The keys that verify the token's signature are not among ABDM's published
- * calls, so presence is all that is checked here, and each row says so.
+ * "Really comes from ABDM" is the check the counter share uses: the bearer
+ * token is signed by the gateway's published keys, is in date, and was issued
+ * to ABDM's own client (`ABDM_SHARE_CALLER_ID`). The gateway signs a token for
+ * every integrator, so the signature alone would admit any of them. That ABDM
+ * signs its Milestone 2 callbacks as that same client is assumed from the
+ * share and not yet seen: a refusal logs the client the token names, so the
+ * first sandbox delivery shows it either way.
  */
 @Injectable()
 export class HipCallbackService {
@@ -95,7 +98,11 @@ export class HipCallbackService {
   ) {}
 
   get enabled(): boolean {
-    return this.config.env.ABDM_HIP_CALLBACKS === 'on' && this.gateway !== null;
+    return (
+      this.config.env.ABDM_HIP_CALLBACKS === 'on' &&
+      this.gateway !== null &&
+      Boolean(this.config.env.ABDM_SHARE_CALLER_ID)
+    );
   }
 
   /**
@@ -116,19 +123,26 @@ export class HipCallbackService {
    * quickly. The handler runs afterwards and never holds up the reply.
    */
   async accept(kind: HipCallbackKind, request: Request): Promise<void> {
-    if (!this.enabled) throw Problems.notFound('route');
+    const expected = this.config.env.ABDM_SHARE_CALLER_ID;
+    if (!this.enabled || !this.gateway || !expected) throw Problems.notFound('route');
     const { type, path } = HIP_CALLBACKS[kind];
     const body: unknown = request.body;
     const headers = summarizeHeaders(request.headers);
     const names = headers.map((entry) => entry.name);
-    const reject = (reason: string) =>
-      this.logger.warn({ kind, reason, headers: names }, 'ABDM callback rejected');
+    const reject = (reason: string, seen: { clientId?: string | null } = {}) =>
+      this.logger.warn({ kind, reason, headers: names, ...seen }, 'ABDM callback rejected');
 
-    const bearerPresent = BEARER.test(header(request, 'authorization') ?? '');
-    if (!bearerPresent) {
-      reject('NO_BEARER_TOKEN');
-      throw Problems.unauthenticated('A bearer token is required.');
+    const check = await this.gateway.caller.identify(header(request, 'authorization') ?? undefined);
+    if (!check.ok) {
+      reject(check.reason === 'NO_TOKEN' ? 'NO_BEARER_TOKEN' : check.reason);
+      throw Problems.unauthenticated("A bearer token from ABDM's gateway is required.");
     }
+    if (check.caller.clientId !== expected) {
+      // The name of an application, not a credential: worth seeing when it differs.
+      reject('WRONG_CALLER', { clientId: check.caller.clientId });
+      throw Problems.unauthenticated("A bearer token from ABDM's gateway is required.");
+    }
+    const bearerPresent = true;
     const facilityId = header(request, 'x-hip-id');
 
     let exchange: AbdmExchange;

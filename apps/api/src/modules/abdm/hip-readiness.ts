@@ -11,7 +11,7 @@ import type { AppConfig } from '../../config/env.js';
  * rather than hiding.
  */
 export type HipBlocker = 'ADAPTER_OFF' | 'DEMO_ORGANIZATION' | 'FACILITY_ID_MISSING';
-export type HipWarning = 'CALLBACKS_OFF' | 'CALLBACK_ADDRESS_NOT_PUBLIC';
+export type HipWarning = 'CALLBACKS_OFF' | 'CALLER_ID_NOT_SET' | 'CALLBACK_ADDRESS_NOT_PUBLIC';
 
 export interface HipReadiness {
   /** False when any blocker is present: nothing is sent to ABDM. */
@@ -30,6 +30,9 @@ const BLOCKERS: Record<HipBlocker, string> = {
 const WARNINGS: Record<HipWarning, string> = {
   CALLBACKS_OFF:
     'ABDM_HIP_CALLBACKS is off: ABDM may accept this call, and its answer will be refused here.',
+  CALLER_ID_NOT_SET:
+    "ABDM_SHARE_CALLER_ID is not set, so a callback cannot be told from anyone else's call: " +
+    'ABDM may accept this call, and its answer will be refused here.',
   CALLBACK_ADDRESS_NOT_PUBLIC:
     'API_PUBLIC_URL is not a public https address, so no callback address can be registered with ABDM. ' +
     'ABDM may accept this call, and its answer has nowhere to go.',
@@ -66,6 +69,7 @@ export function hipReadiness(input: {
 
   const warnings: HipWarning[] = [];
   if (input.config.env.ABDM_HIP_CALLBACKS !== 'on') warnings.push('CALLBACKS_OFF');
+  else if (!input.config.env.ABDM_SHARE_CALLER_ID) warnings.push('CALLER_ID_NOT_SET');
   if (!isPublicCallbackAddress(input.config.env.API_PUBLIC_URL)) {
     warnings.push('CALLBACK_ADDRESS_NOT_PUBLIC');
   }

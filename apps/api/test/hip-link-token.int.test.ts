@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // Read when the harness builds its configuration, so it is set before that import runs.
 vi.hoisted(() => {
   process.env.ABDM_HIP_CALLBACKS = 'on';
+  process.env.ABDM_SHARE_CALLER_ID = 'abdm-gateway-test';
   process.env.ABDM_CALLBACK_WINDOW_SECONDS = '60';
   process.env.ABDM_LINK_TOKEN_KEY = Buffer.alloc(32, 7).toString('base64');
 });
@@ -21,13 +22,14 @@ import {
   TOKEN_NOT_KEPT,
 } from '../src/modules/abdm/hip-link-token.service.js';
 import { db, resetTo, startApp, testConfig } from './harness.js';
+import { abdmBearer, isCertsPath, publishedKeys } from './hip-fixtures.js';
 
 const CLINIC = '019f0000-0000-7000-8000-0000000601a0';
 const FACILITY = 'IN0000000601';
 const PATIENT = '019f0000-0000-7000-8000-0000000601b1';
 const NO_ADDRESS = '019f0000-0000-7000-8000-0000000601b2';
 const ADDRESS = 'made.up.601@sbx';
-const BEARER = 'Bearer made-up-callback-token-0601';
+const BEARER = await abdmBearer();
 const ON_TOKEN = '/api/v3/hip/token/on-generate-token';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -56,6 +58,7 @@ const fakeFetch = ((url: string | URL, init?: RequestInit) => {
   if (path.endsWith('/sessions')) {
     return Promise.resolve(Response.json({ accessToken: 'gateway-token', expiresIn: 1200 }));
   }
+  if (isCertsPath(path)) return Promise.resolve(Response.json(publishedKeys));
   abdm.calls.push({
     path,
     headers: (init?.headers ?? {}) as Record<string, string>,

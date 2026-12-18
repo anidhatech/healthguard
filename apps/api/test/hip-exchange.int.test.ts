@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // Read when the harness builds its configuration, so it is set before that import runs.
 vi.hoisted(() => {
   process.env.ABDM_HIP_CALLBACKS = 'on';
+  process.env.ABDM_SHARE_CALLER_ID = 'abdm-gateway-test';
   process.env.ABDM_CALLBACK_WINDOW_SECONDS = '60';
 });
 
@@ -19,6 +20,7 @@ import { ABDM_GATEWAY, createAbdmGateway } from '../src/modules/abdm/abdm.module
 import { HipCallbackService } from '../src/modules/abdm/hip-callback.controller.js';
 import { HipNotReadyError } from '../src/modules/abdm/hip-readiness.js';
 import { db, resetTo, startApp, testConfig } from './harness.js';
+import { abdmBearer, isCertsPath, publishedKeys } from './hip-fixtures.js';
 
 const CLINIC = '019f0000-0000-7000-8000-0000000201a0';
 const OTHER_CLINIC = '019f0000-0000-7000-8000-0000000201b0';
@@ -27,7 +29,7 @@ const CLINICS = [CLINIC, OTHER_CLINIC, NO_FACILITY_CLINIC];
 const FACILITY = 'IN0000000201';
 const OTHER_FACILITY = 'IN0000000202';
 // Made up. It stands in for the token ABDM sends, to prove it is never stored.
-const BEARER = 'Bearer made-up-callback-token-0201';
+const BEARER = await abdmBearer();
 const TOKEN_PATH = '/api/hiecm/v3/token/generate-token';
 const ON_TOKEN = '/api/v3/hip/token/on-generate-token';
 const DISCOVER = '/api/v3/hip/patient/care-context/discover';
@@ -51,6 +53,7 @@ const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
   if (path.endsWith('/sessions')) {
     return Response.json({ accessToken: 'gateway-token', expiresIn: 1200 });
   }
+  if (isCertsPath(path)) return Response.json(publishedKeys);
   const sent: Sent = {
     path,
     headers: (init?.headers ?? {}) as Record<string, string>,
@@ -295,6 +298,25 @@ describe('the callback that answers a call', () => {
       { linkToken: 'x', response: { requestId: exchange.requestId } },
       { Authorization: '' },
     ).expect(401);
+    expect((await rows())[0]).toMatchObject({ state: 'ACCEPTED', answerBody: null });
+  });
+
+  it('is rejected unless its token is one ABDM signed for its own client, before anything is stored', async () => {
+    const exchange = await linkToken();
+    const refused = [
+      'Bearer made-up-callback-value-0201',
+      await abdmBearer({ stranger: true }),
+      await abdmBearer({ expiresIn: -3600 }),
+      // Signed by the gateway, as every integrator's own session token is.
+      await abdmBearer({ clientId: 'another-integrator' }),
+    ];
+    for (const authorization of refused) {
+      await callback(
+        ON_TOKEN,
+        { linkToken: 'x', response: { requestId: exchange.requestId } },
+        { Authorization: authorization },
+      ).expect(401);
+    }
     expect((await rows())[0]).toMatchObject({ state: 'ACCEPTED', answerBody: null });
   });
 

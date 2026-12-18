@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // Read when the harness builds its configuration, so it is set before that import runs.
 vi.hoisted(() => {
   process.env.ABDM_HIP_CALLBACKS = 'on';
+  process.env.ABDM_SHARE_CALLER_ID = 'abdm-gateway-test';
   process.env.ABDM_LINK_OTP_DELIVERY = 'desk';
 });
 
@@ -17,6 +18,7 @@ import { ABDM_GATEWAY } from '../src/modules/abdm/abdm.module.js';
 import { REFUSALS } from '../src/modules/abdm/hip-user-linking.service.js';
 import { db, resetTo, startApp, testConfig } from './harness.js';
 import {
+  abdmBearer,
   clinicIds,
   eventually,
   fakeAbdm,
@@ -37,7 +39,7 @@ const LINKED_VISIT = id('0e2');
 const EMPTY_VISIT = id('0e3');
 const DAUGHTER_VISIT = id('0e4');
 const ADDRESS = 'made.up.603@sbx';
-const BEARER = 'Bearer made-up-callback-token-0603';
+const BEARER = await abdmBearer();
 const FAMILY_MOBILE = '+919000000603';
 const TWIN_MOBILE = '+919000000613';
 const ON_DISCOVER = '/on-discover';

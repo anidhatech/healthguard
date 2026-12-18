@@ -3,6 +3,8 @@
  * no network call, and a made-up clinic with a clinician. Every identity here
  * is invented; nothing leaves the machine.
  */
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+
 import { buildConfig } from '../src/config/env.js';
 import { createAbdmGateway } from '../src/modules/abdm/abdm.module.js';
 import { db } from './harness.js';
@@ -12,6 +14,32 @@ export interface Sent {
   path: string;
   headers: Record<string, string>;
   body: Record<string, unknown>;
+}
+
+/** The client the stand-in gateway's own tokens name. Each test file sets `ABDM_SHARE_CALLER_ID` to it. */
+export const CALLER_ID = 'abdm-gateway-test';
+const ISSUER = 'https://dev.abdm.gov.in/auth/realms/central-registry';
+// A made-up signing key standing in for ABDM's, and a second one it never published.
+const abdmKey = await generateKeyPair('RS256');
+const strangerKey = await generateKeyPair('RS256');
+/** What the stand-in answers on the gateway's certs path. */
+export const publishedKeys = {
+  keys: [{ ...(await exportJWK(abdmKey.publicKey)), kid: 'abdm-1', use: 'sig' }],
+};
+export const isCertsPath = (path: string) => path.endsWith('/gateway/v3/certs');
+
+/** The `Authorization` value a callback carries, as ABDM's gateway signs it unless told otherwise. */
+export async function abdmBearer(
+  over: { clientId?: string; stranger?: boolean; expiresIn?: number } = {},
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const signed = await new SignJWT({ clientId: over.clientId ?? CALLER_ID, typ: 'Bearer' })
+    .setProtectedHeader({ alg: 'RS256', kid: 'abdm-1' })
+    .setIssuer(ISSUER)
+    .setIssuedAt(now - 600)
+    .setExpirationTime(now + (over.expiresIn ?? 3600))
+    .sign(over.stranger ? strangerKey.privateKey : abdmKey.privateKey);
+  return `Bearer ${signed}`;
 }
 
 /** A stand-in for ABDM, and for any other address a call goes to. It records what was sent and answers as told. */
@@ -27,6 +55,8 @@ export function fakeAbdm() {
     if (path.endsWith('/sessions')) {
       return Promise.resolve(Response.json({ accessToken: 'gateway-token', expiresIn: 1200 }));
     }
+    // The signing keys are read to check a callback; they are not a call a test counts.
+    if (isCertsPath(path)) return Promise.resolve(Response.json(publishedKeys));
     state.calls.push({
       url: url.toString(),
       path,
