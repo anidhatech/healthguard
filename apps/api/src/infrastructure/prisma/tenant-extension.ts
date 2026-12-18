@@ -27,6 +27,12 @@ export const TENANT_MODELS = new Set([
   'SourceProvenance',
   'Counter',
   'QueueEntry',
+  'AbdmExchange',
+  'AbdmLinkToken',
+  'AbdmLinkRequest',
+  'CareContextLink',
+  'AbdmConsentArtefact',
+  'HealthRecordBundle',
 ]);
 
 const WHERE_OPERATIONS = new Set([
