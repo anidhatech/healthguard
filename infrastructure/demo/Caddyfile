@@ -1,0 +1,11 @@
+# Caddy terminates HTTPS for the hosted demo and passes everything to the web
+# container, which forwards /api/* to the API itself. The certificate comes
+# from Let's Encrypt once the DNS record for SITE_ADDRESS points at this server.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	reverse_proxy web:3000
+}

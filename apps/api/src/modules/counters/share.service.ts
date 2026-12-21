@@ -135,11 +135,16 @@ export class ShareService {
         resourceType: 'QueueEntry',
         decision: 'DENY',
         decisionReason: 'UNKNOWN_COUNTER',
+        metadata: { source: 'ABDM_SHARE', requestId: shareRequestId },
       });
       return { status: 'IGNORED', reason: 'UNKNOWN_COUNTER' };
     }
 
-    const { patientId, patient } = await this.findOrRegister(organization.id, person);
+    const { patientId, patient } = await this.findOrRegister(
+      organization.id,
+      person,
+      shareRequestId,
+    );
 
     // A repeat scan at the same counter keeps the entry and its token.
     const now = new Date();
@@ -191,7 +196,8 @@ export class ShareService {
         resourceId: entry.id,
         patientProfileId: patientId,
         decision: 'ALLOW',
-        metadata: { source: 'ABDM_SHARE', patient },
+        // ABDM's REQUEST-ID ties this row to the call that caused it.
+        metadata: { source: 'ABDM_SHARE', requestId: shareRequestId, patient },
       });
     }
 
@@ -219,6 +225,7 @@ export class ShareService {
   private async findOrRegister(
     organizationId: string,
     person: PatientShare['profile']['patient'],
+    shareRequestId: string,
   ): Promise<{ patientId: string; patient: 'CREATED' | 'MATCHED' }> {
     const db = this.prisma.tenant(organizationId);
     const abhaNumber = person.abhaNumber ? normalizeAbhaNumber(person.abhaNumber) : null;
@@ -261,7 +268,11 @@ export class ShareService {
           resourceId: match.id,
           patientProfileId: match.id,
           decision: 'ALLOW',
-          metadata: { source: 'ABDM_SHARE', fields: Object.keys(changes) },
+          metadata: {
+            source: 'ABDM_SHARE',
+            requestId: shareRequestId,
+            fields: Object.keys(changes),
+          },
         });
       }
       return { patientId: match.id, patient: 'MATCHED' };
