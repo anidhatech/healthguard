@@ -24,6 +24,7 @@
     "abdm:scaffold-share": "tsx src/modules/abdm/abha-scaffold-share.ts",
     "abdm:hip-preflight": "tsx src/modules/abdm/hip-scaffold-preflight.ts",
     "abdm:hip-bridge": "tsx src/modules/abdm/hip-scaffold-bridge.ts",
+    "abdm:hip-link-token": "tsc -p tsconfig.build.json && node --enable-source-maps dist/modules/abdm/hip-scaffold-link-token.js",
     "abdm:scaffold-facility": "tsx src/modules/abdm/abdm-scaffold-facility.ts",
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc-watch -p tsconfig.build.json --onSuccess \"node --enable-source-maps dist/main.js\"",
